@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { FilesystemRepository } from "../src/lib/vault/filesystem.ts";
+import {
+  FilesystemRepository,
+  makeSafeCopyTitle,
+} from "../src/lib/vault/filesystem.ts";
 import {
   buildDailyNoteTemplate,
   DemoVaultRepository,
@@ -112,7 +115,10 @@ test("changed, created, removed and renamed files invalidate a snapshot", async 
     "external [[Root]]"
   );
   fs.renameSync(file, path.join(config.vault, "Renamed.md"));
-  await assert.rejects(repo.saveNote(edit(note, "do not recreate")));
+  const removed = await repo.saveNote(edit(note, "do not recreate"));
+  assert.equal(removed.note, null);
+  assert.equal(removed.conflict?.deleted, true);
+  assert.equal(fs.existsSync(file), false);
   assert.equal(
     buildVaultIndex(await repo.listNotes()).notesById["Renamed.md"].folder,
     "/"
@@ -802,4 +808,443 @@ test("phase 3.5 view history Back stack restores exact node, camera pose, zoom a
   assert.equal(prefs.neighborDepth, 2);
   const reloadedNote = await reopened.getNote(created.note.id);
   assert.equal(reloadedNote.rawContent, "# NovaChat\nReal link to [[WebSockets]]");
+});
+
+test("phase 4.2 durable draft checkpoints, crash recovery, deduplicated rescueDraft and read-only guard", async (t) => {
+  const { config, repo } = setup(t);
+  const { note } = await repo.saveNote({
+    title: "DraftTarget",
+    folder: "Projects",
+    rawContent: "# DraftTarget\nOriginal content សួស្តី\n",
+  });
+
+  // Save a large (>60 KiB) in-progress draft without altering the disk Markdown file
+  const largeDraft = "# DraftTarget\nខ្មែរ " + "y".repeat(72000);
+  await repo.saveDraft(note.id, largeDraft, note.version);
+  assert.equal(
+    (await repo.getNote(note.id)).rawContent,
+    "# DraftTarget\nOriginal content សួស្តី\n"
+  );
+
+  // Fresh repository instance (simulated restart / crash) recovers exact draft
+  const restarted = new FilesystemRepository(config);
+  const draft = await restarted.getDraft(note.id);
+  assert.equal(draft?.id, note.id);
+  assert.equal(draft?.rawContent, largeDraft);
+  assert.equal(draft?.baseVersion, note.version);
+
+  // rescueDraft promotes the durable draft to unsaved history and deduplicates repeats
+  await restarted.rescueDraft(note.id);
+  await restarted.rescueDraft(note.id);
+  const history = await restarted.history(note.id);
+  assert.equal(history.length, 1);
+  assert.ok(history[0].includes("-unsaved-"));
+  const recoveredCopy = await restarted.recover(note.id, history[0]);
+  assert.equal(recoveredCopy.rawContent, largeDraft);
+
+  // Read-only mode permits reading history/drafts but rejects mutations
+  const readonly = new FilesystemRepository({ ...config, writable: false });
+  assert.equal((await readonly.getDraft(note.id))?.rawContent, largeDraft);
+  assert.equal((await readonly.history(note.id)).length, 1);
+  await assert.rejects(readonly.saveDraft(note.id, "nope"));
+  await assert.rejects(readonly.clearDraft(note.id));
+  await assert.rejects(readonly.rescueDraft(note.id));
+  await assert.rejects(readonly.recover(note.id, history[0]));
+
+  // Saving the note cleanly with the matching sessionId clears only that session's draft slot
+  const saved = await restarted.saveNote({
+    ...edit(note, "# DraftTarget\nSaved cleanly\n"),
+    sessionId: "default-session",
+  });
+  assert.equal(saved.conflict, undefined);
+  assert.equal(await restarted.getDraft(note.id, "default-session"), null);
+});
+
+test("phase 4.2 external deletion, parent removal and mid-save race return structured conflicts", async (t) => {
+  const { config, repo } = setup(t);
+  const { note } = await repo.saveNote({
+    title: "Vanishing",
+    folder: "Projects/Nested",
+    rawContent: "v1",
+  });
+
+  // Delete note externally -> saveNote returns deleted conflict instead of throwing
+  fs.unlinkSync(path.join(config.vault, note.id));
+  const delRes = await repo.saveNote(edit(note, "local unsaved edit"));
+  assert.equal(delRes.note, null);
+  assert.equal(delRes.conflict?.deleted, true);
+  assert.equal(delRes.conflict?.localContent, "local unsaved edit");
+
+  // Also remove parent directory externally -> still returns deleted conflict cleanly
+  fs.rmSync(path.join(config.vault, "Projects/Nested"), { recursive: true, force: true });
+  const dirRes = await repo.saveNote(edit(note, "still kept"));
+  assert.equal(dirRes.note, null);
+  assert.equal(dirRes.conflict?.deleted, true);
+
+  // Rapid repeated edits & file permission preservation (0o644)
+  const { note: permNote } = await repo.saveNote({
+    title: "PermCheck",
+    folder: "Projects",
+    rawContent: "step 0",
+  });
+  const permFile = path.join(config.vault, permNote.id);
+  fs.chmodSync(permFile, 0o644);
+  let cur = permNote;
+  for (let i = 1; i <= 6; i++) {
+    const res = await repo.saveNote(edit(cur, `step ${i} ខ្មែរ`));
+    assert.equal(res.conflict, undefined);
+    cur = res.note;
+  }
+  assert.equal(cur.rawContent, "step 6 ខ្មែរ");
+  assert.equal(fs.statSync(permFile).mode & 0o777, 0o644);
+  assert.equal((await repo.history(permNote.id)).length, 6);
+});
+
+test("phase 4.2 safe copy titles for Obsidian special chars, long Khmer names and concurrent EEXIST", async (t) => {
+  const { config, repo } = setup(t);
+  fs.mkdirSync(path.join(config.vault, "Projects"), { recursive: true });
+
+  // Pre-existing Obsidian file containing [, ], #, |
+  const specialPath = path.join(config.vault, "Projects/Meeting [2026] #1 | Draft.md");
+  fs.writeFileSync(specialPath, "original special");
+  const special = await repo.getNote("Projects/Meeting [2026] #1 | Draft.md");
+  assert.ok(special);
+  await repo.saveNote(edit(special, "updated special"));
+  const specialHist = await repo.history(special.id);
+  assert.equal(specialHist.length, 1);
+  const specialRecovered = await repo.recover(special.id, specialHist[0]);
+  assert.equal(specialRecovered.rawContent, "original special");
+
+  // Long Khmer UTF-8 filename (> 210 bytes) safely trims below 255 bytes on recovery copy
+  const longKhmerTitle = "កំណត់ហេតុ".repeat(9); // 81 chars * 3 = 243 bytes!
+  const safeTitle = makeSafeCopyTitle(longKhmerTitle, " (Orbit copy)");
+  assert.ok(Buffer.byteLength(`${safeTitle} 999.md`) <= 255);
+  assert.equal(Buffer.from(safeTitle).toString(), safeTitle);
+
+  const longFile = path.join(config.vault, "Projects", `${longKhmerTitle.slice(0, 78)}.md`);
+  fs.writeFileSync(longFile, "khmer v1");
+  const longNote = await repo.getNote(`Projects/${path.basename(longFile)}`);
+  await repo.saveNote(edit(longNote, "khmer v2"));
+  const longHist = await repo.history(longNote.id);
+  const longRec = await repo.recover(longNote.id, longHist[0]);
+  assert.equal(longRec.rawContent, "khmer v1");
+
+  // Concurrent EEXIST resilience on linkSync for openExisting (Today) and new notes
+  const originalLink = fs.linkSync;
+  let injected = false;
+  fs.linkSync = (src, dest) => {
+    if (!injected && String(dest).endsWith("Concurrent.md")) {
+      injected = true;
+      fs.writeFileSync(dest, "created by peer tab");
+      const err = new Error("EEXIST");
+      err.code = "EEXIST";
+      throw err;
+    }
+    return originalLink(src, dest);
+  };
+  t.after(() => {
+    fs.linkSync = originalLink;
+  });
+  const created = await repo.saveNote({
+    title: "Concurrent",
+    folder: "Projects",
+    rawContent: "my new note",
+  });
+  assert.equal(created.note.id, "Projects/Concurrent 2.md");
+  assert.equal(created.note.rawContent, "my new note");
+  assert.equal(
+    fs.readFileSync(path.join(config.vault, "Projects/Concurrent.md"), "utf8"),
+    "created by peer tab"
+  );
+});
+
+test("phase 4.2 unreadable/odd subdirectories and corrupt settings.json do not block vault access", async (t) => {
+  const { config, repo } = setup(t);
+  await repo.saveNote({
+    title: "Healthy",
+    folder: "Projects",
+    rawContent: "# Healthy\nStill readable!",
+  });
+
+  // Oddly named folder (leading/trailing space) + restricted 0o000 folder
+  const spaceDir = path.join(config.vault, "Archive ");
+  fs.mkdirSync(spaceDir);
+  fs.writeFileSync(path.join(spaceDir, "Hidden.md"), "ignored");
+  const lockedDir = path.join(config.vault, "Locked");
+  fs.mkdirSync(lockedDir);
+  fs.writeFileSync(path.join(lockedDir, "Secret.md"), "locked");
+  fs.chmodSync(lockedDir, 0o000);
+  let snap;
+  try {
+    snap = await repo.snapshot();
+  } finally {
+    fs.chmodSync(lockedDir, 0o700);
+  }
+  assert.equal(snap.notes.length, 1);
+  assert.equal(snap.notes[0].id, "Projects/Healthy.md");
+  assert.ok(snap.skipped >= 2);
+
+  // Corrupt settings.json is moved aside as backup and falls back to defaults
+  const settingsFile = path.join(repo.state, "settings.json");
+  fs.writeFileSync(settingsFile, "{broken json");
+  const prefs = await repo.getPreferences();
+  assert.deepEqual(prefs, {});
+  assert.ok(
+    fs
+      .readdirSync(repo.state)
+      .some((f) => f.startsWith("settings.corrupt-") && f.endsWith(".json"))
+  );
+  // Incoming invalid preference patch is still strictly rejected
+  await assert.rejects(repo.savePreferences({ mapMode: "bogus" }));
+});
+
+test("phase 4.2 backup copy, restore and Markdown/YAML/Khmer round-trip integrity", async (t) => {
+  const { dir, config, repo } = setup(t);
+  const raw =
+    "\uFEFF---\r\ntags: [ខ្មែរ, reliability]\r\naliases: ['Plan, 2026']\r\ncustom_field: keep\r\n---\r\n# Backup Test\r\nLine 1 [[Target]]\r\nLine 2\n";
+  const { note } = await repo.saveNote({
+    title: "RoundTrip",
+    folder: "Projects",
+    rawContent: raw,
+  });
+  await repo.saveNote(edit(note, raw + "Added line\r\n"));
+  await repo.savePreferences({ neighborDepth: 2, showOrbitalGuides: false });
+
+  // Copy vault + state to a brand-new restored location
+  const restoredVault = path.join(dir, "restored-notes");
+  const restoredState = path.join(dir, "restored-state");
+  fs.cpSync(config.vault, restoredVault, { recursive: true });
+  fs.cpSync(config.dataDir, restoredState, { recursive: true });
+
+  const restoredReadonly = new FilesystemRepository({
+    vault: restoredVault,
+    dataDir: restoredState,
+    writable: false,
+  });
+  const loaded = await restoredReadonly.getNote(note.id);
+  assert.equal(loaded.rawContent, raw + "Added line\r\n");
+  await assert.rejects(restoredReadonly.saveNote(edit(loaded, "blocked")));
+});
+
+test("phase 4.2 API route handles draft endpoints, charset JSON header and malformed inputs", async (t) => {
+  const { config } = setup(t);
+  const prevEnv = {
+    ORBIT_DATA_DIR: process.env.ORBIT_DATA_DIR,
+    ORBIT_VAULT_PATH: process.env.ORBIT_VAULT_PATH,
+    ORBIT_ALLOW_WRITES: process.env.ORBIT_ALLOW_WRITES,
+  };
+  process.env.ORBIT_DATA_DIR = config.dataDir;
+  process.env.ORBIT_VAULT_PATH = config.vault;
+  process.env.ORBIT_ALLOW_WRITES = "1";
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const route = await import(`../src/app/api/vault/route.ts?phase42=${Date.now()}`);
+  const call = (body, contentType = "application/json; charset=utf-8") => {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return route.POST(
+      new Request("http://127.0.0.1:3000/api/vault", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:3000",
+          origin: "http://127.0.0.1:3000",
+          "content-type": contentType,
+          "content-length": String(Buffer.byteLength(text)),
+        },
+        body: text,
+      })
+    );
+  };
+
+  const snapRes = await call({ action: "snapshot" });
+  assert.equal(snapRes.status, 200);
+  const { vaultKey } = await snapRes.json();
+
+  // Malformed JSON returns 400 (not 500)
+  const badJson = await call("{not-valid");
+  assert.equal(badJson.status, 400);
+
+  // Missing input on rescue returns 400 (not 500)
+  const badRescue = await call({ action: "rescue", vaultKey });
+  assert.equal(badRescue.status, 400);
+
+  // Draft save -> get -> rescueDraft -> clear roundtrip via API
+  const ds = await call({
+    action: "draftSave",
+    vaultKey,
+    input: { id: "Projects/ApiDraft.md", rawContent: "API ខ្មែរ draft" },
+  });
+  assert.equal(ds.status, 200);
+  const dg = await call({ action: "draftGet", vaultKey, input: "Projects/ApiDraft.md" });
+  assert.equal((await dg.json()).rawContent, "API ខ្មែរ draft");
+  const dr = await call({ action: "rescueDraft", vaultKey, input: { id: "Projects/ApiDraft.md" } });
+  assert.equal(dr.status, 200);
+  const hist = await (
+    await call({ action: "history", vaultKey, input: "Projects/ApiDraft.md" })
+  ).json();
+  assert.equal(hist.length, 1);
+  const dc = await call({ action: "draftClear", vaultKey, input: "Projects/ApiDraft.md" });
+  assert.equal(dc.status, 200);
+  const dg2 = await call({ action: "draftGet", vaultKey, input: "Projects/ApiDraft.md" });
+  assert.equal(await dg2.json(), null);
+});
+
+test("phase 4.2.1 multi-tab draft isolation: Tab B save never clears Tab A draft", async (t) => {
+  const { config, repo } = setup(t);
+  const { note } = await repo.saveNote({
+    title: "SharedNote",
+    folder: "Projects",
+    rawContent: "v0 base content",
+  });
+
+  const tabA = "tab-session-aaaa";
+  const tabB = "tab-session-bbbb";
+
+  // Tab A saves an unsaved draft; Tab B saves its own draft and then commits the note
+  await repo.saveDraft(note.id, "Tab A unsaved work ខ្មែរ", note.version, tabA);
+  await repo.saveDraft(note.id, "Tab B in-progress", note.version, tabB);
+
+  const savedB = await repo.saveNote({
+    ...edit(note, "Tab B committed save"),
+    sessionId: tabB,
+  });
+  assert.equal(savedB.conflict, undefined);
+  assert.equal(savedB.note.rawContent, "Tab B committed save");
+
+  // Tab B's own draft is cleared, while Tab A's draft remains intact with original baseVersion!
+  assert.equal(await repo.getDraft(note.id, tabB), null);
+  const draftA = await repo.getDraft(note.id, tabA);
+  assert.equal(draftA?.rawContent, "Tab A unsaved work ខ្មែរ");
+  assert.equal(draftA?.baseVersion, note.version);
+  assert.notEqual(draftA?.baseVersion, savedB.note.version);
+
+  // Saving without a sessionId or clearing Tab B also leaves Tab A untouched
+  await repo.saveNote(edit(savedB.note, "Third edit without session"));
+  await repo.clearDraft(note.id, tabB);
+  assert.equal((await repo.getDraft(note.id, tabA))?.rawContent, "Tab A unsaved work ខ្មែរ");
+
+  // Invalid session identifiers are strictly rejected
+  await assert.rejects(repo.saveDraft(note.id, "x", note.version, "../escape"));
+  await assert.rejects(repo.saveDraft(note.id, "x", note.version, "short"));
+  await assert.rejects(repo.clearDraft(note.id, "bad/session"));
+
+  // Fresh instance lists Tab A's draft cleanly
+  const reopened = new FilesystemRepository(config);
+  const listed = await reopened.listDrafts(note.id);
+  assert.equal(listed.unreadableCount, 0);
+  assert.equal(listed.drafts.length, 1);
+  assert.equal(listed.drafts[0].sessionId, tabA);
+});
+
+test("phase 4.2.1 large 6.6 MB multiline draft recovers intact and unreadable drafts never report null", async (t) => {
+  const { config, repo } = setup(t);
+  const { note } = await repo.saveNote({
+    title: "HugeMultiline",
+    folder: "Projects",
+    rawContent: "# Base\n",
+  });
+
+  // Exact Codex reproduction: "ab\n".repeat(2_200_000) = 6,600,000 bytes raw (> 8 MiB if JSON-escaped!)
+  const hugeMultiline = "ab\n".repeat(2_200_000);
+  assert.equal(Buffer.byteLength(hugeMultiline), 6_600_000);
+  const session = "tab-session-huge";
+  await repo.saveDraft(note.id, hugeMultiline, note.version, session);
+
+  const recovered = await repo.getDraft(note.id, session);
+  assert.ok(recovered);
+  assert.equal(recovered.rawContent.length, hugeMultiline.length);
+  assert.equal(recovered.rawContent, hugeMultiline);
+  assert.equal(recovered.baseVersion, note.version);
+
+  const listed = await repo.listDrafts(note.id);
+  assert.equal(listed.unreadableCount, 0);
+  assert.equal(listed.drafts.length, 1);
+  assert.equal(listed.drafts[0].rawContent.length, 6_600_000);
+
+  // Markdown 8 MiB safety limit is still strictly enforced
+  await assert.rejects(
+    repo.saveDraft(note.id, "x".repeat(8 * 1024 * 1024 + 1), note.version, session)
+  );
+
+  // Corrupting a draft metadata file must NEVER silently return null from getDraft
+  const draftsBase = path.join(repo.state, "drafts");
+  const noteDraftDirs = fs.readdirSync(draftsBase);
+  assert.equal(noteDraftDirs.length, 1);
+  const metaPath = path.join(draftsBase, noteDraftDirs[0], `${session}.meta.json`);
+  fs.writeFileSync(metaPath, "{corrupt json");
+
+  const corruptList = await repo.listDrafts(note.id);
+  assert.equal(corruptList.drafts.length, 0);
+  assert.equal(corruptList.unreadableCount, 1);
+  await assert.rejects(repo.getDraft(note.id, session), /unreadable unsaved draft/i);
+  await assert.rejects(repo.getDraft(note.id), /unreadable unsaved draft/i);
+
+  // Read-only mode can inspect listDrafts and reports unreadable drafts without modifying anything
+  const ro = new FilesystemRepository({ ...config, writable: false });
+  assert.equal((await ro.listDrafts(note.id)).unreadableCount, 1);
+  await assert.rejects(ro.clearDraft(note.id, session));
+});
+
+test("phase 4.2.1 API route handles 6.6 MB multiline draftSave and draftList end-to-end", async (t) => {
+  const { config } = setup(t);
+  const prevEnv = {
+    ORBIT_DATA_DIR: process.env.ORBIT_DATA_DIR,
+    ORBIT_VAULT_PATH: process.env.ORBIT_VAULT_PATH,
+    ORBIT_ALLOW_WRITES: process.env.ORBIT_ALLOW_WRITES,
+  };
+  process.env.ORBIT_DATA_DIR = config.dataDir;
+  process.env.ORBIT_VAULT_PATH = config.vault;
+  process.env.ORBIT_ALLOW_WRITES = "1";
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const route = await import(`../src/app/api/vault/route.ts?phase421=${Date.now()}`);
+  const call = (body) => {
+    const text = JSON.stringify(body);
+    return route.POST(
+      new Request("http://127.0.0.1:3000/api/vault", {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:3000",
+          origin: "http://127.0.0.1:3000",
+          "content-type": "application/json",
+          "content-length": String(Buffer.byteLength(text)),
+        },
+        body: text,
+      })
+    );
+  };
+
+  const { vaultKey } = await (await call({ action: "snapshot" })).json();
+  const hugeMultiline = "ab\n".repeat(2_200_000);
+  const saveRes = await call({
+    action: "draftSave",
+    vaultKey,
+    input: {
+      id: "Projects/BigMultiline.md",
+      rawContent: hugeMultiline,
+      baseVersion: "v1",
+      sessionId: "api-huge-session",
+    },
+  });
+  assert.equal(saveRes.status, 200);
+
+  const listRes = await call({
+    action: "draftList",
+    vaultKey,
+    input: "Projects/BigMultiline.md",
+  });
+  assert.equal(listRes.status, 200);
+  const listed = await listRes.json();
+  assert.equal(listed.unreadableCount, 0);
+  assert.equal(listed.drafts.length, 1);
+  assert.equal(listed.drafts[0].rawContent.length, 6_600_000);
 });

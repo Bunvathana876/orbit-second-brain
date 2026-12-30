@@ -4,8 +4,11 @@ import os from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   CreateDraftInput,
+  DraftLookupResult,
+  DurableDraft,
   OrbitPreferences,
   SaveNoteInput,
+  VaultConflict,
   VaultNote,
   VaultRepository,
 } from "@/types/orbit";
@@ -46,6 +49,15 @@ function checkId(id: string) {
   id.split("/").forEach(checkSegment);
 }
 
+const DEFAULT_DRAFT_SESSION = "default-session";
+
+function checkSessionId(sessionId: unknown): asserts sessionId is string {
+  check(
+    typeof sessionId === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(sessionId),
+    "Invalid editing session identifier."
+  );
+}
+
 function directory(root: string, parts: string[], create = false) {
   let current = root;
   check(
@@ -82,11 +94,64 @@ function readText(file: string) {
   }
 }
 
+// Build a safe non-destructive copy title even if an existing Obsidian filename contains
+// brackets/#/| or is a long Khmer UTF-8 filename approaching the 255-byte filesystem limit.
+export function makeSafeCopyTitle(baseTitle: string, suffix: string): string {
+  const cleaned = baseTitle
+    .replace(/\.md$/i, "")
+    .replace(/[\\/:[\]#|\x00-\x1f]/g, "-")
+    .replace(/^\.+/, "")
+    .trim();
+  const stem = cleaned || "Untitled";
+  // Reserve space for suffix, numeric collision counter (" 999"), and ".md"
+  const maxStemBytes = Math.max(
+    16,
+    255 - Buffer.byteLength(suffix) - Buffer.byteLength(" 999.md")
+  );
+  let trimmed = "";
+  let usedBytes = 0;
+  for (const ch of Array.from(stem)) {
+    const chBytes = Buffer.byteLength(ch);
+    if (usedBytes + chBytes > maxStemBytes) break;
+    trimmed += ch;
+    usedBytes += chBytes;
+  }
+  const safeStem = trimmed.trim().replace(/^\.+/, "") || "Untitled";
+  return `${safeStem}${suffix}`;
+}
+
+class ConflictError extends Error {
+  readonly latest: VaultNote | null;
+  constructor(latest: VaultNote | null) {
+    super("Note changed during save.");
+    this.latest = latest;
+  }
+}
+
+function syncDirectory(dir: string) {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(dir, fs.constants.O_RDONLY);
+    fs.fsyncSync(fd);
+  } catch {
+    // Best-effort: some virtual filesystems do not support directory fsync.
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
 // New files use link(2) for exclusive publication. Updates replace only a rechecked version.
 function publish(file: string, text: string, replace?: () => void) {
   const parent = path.dirname(file);
+  const existingMode = replace ? stat(file)?.mode : undefined;
+  const fileMode =
+    existingMode !== undefined ? (existingMode & 0o666) || 0o600 : 0o600;
   const temp = path.join(parent, `.orbit-${randomUUID()}.tmp`);
-  const fd = fs.openSync(temp, "wx", 0o600);
+  const fd = fs.openSync(temp, "wx", fileMode);
   try {
     try {
       fs.writeFileSync(fd, text);
@@ -101,8 +166,13 @@ function publish(file: string, text: string, replace?: () => void) {
     } else {
       fs.linkSync(temp, file);
     }
+    syncDirectory(parent);
   } finally {
-    if (fs.realpathSync(parent) === parent && stat(temp)) fs.unlinkSync(temp);
+    try {
+      if (fs.realpathSync(parent) === parent && stat(temp)) fs.unlinkSync(temp);
+    } catch {
+      // Never mask a primary save error during temporary file cleanup.
+    }
   }
 }
 
@@ -248,8 +318,19 @@ export class FilesystemRepository implements VaultRepository {
       const folder = directory(this.root, parts);
       for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
         if (item.name.startsWith(".") || item.isSymbolicLink()) continue;
-        if (item.isDirectory()) walk([...parts, item.name]);
-        else if (item.isFile() && /\.md$/i.test(item.name)) {
+        if (item.isDirectory()) {
+          try {
+            walk([...parts, item.name]);
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (
+              !(error instanceof VaultError) &&
+              !["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes(code ?? "")
+            )
+              throw error;
+            this.skipped++;
+          }
+        } else if (item.isFile() && /\.md$/i.test(item.name)) {
           const id = [...parts, item.name].join("/");
           try {
             checkId(id);
@@ -327,6 +408,218 @@ export class FilesystemRepository implements VaultRepository {
     publish(path.join(history, revision), text);
   }
 
+  private draftNoteDir(id: string, create = false) {
+    return directory(this.state, ["drafts", digest(id)], create);
+  }
+
+  private legacyDraftPath(id: string) {
+    return path.join(directory(this.state, ["drafts"]), `${digest(id)}.json`);
+  }
+
+  async saveDraft(
+    id: string,
+    text: string,
+    baseVersion?: string,
+    sessionId: string = DEFAULT_DRAFT_SESSION
+  ) {
+    this.requireWrite();
+    checkId(id);
+    validateText(text);
+    checkSessionId(sessionId);
+    const dir = this.draftNoteDir(id, true);
+    const mdFile = path.join(dir, `${sessionId}.md`);
+    const metaFile = path.join(dir, `${sessionId}.meta.json`);
+    const meta = {
+      id,
+      sessionId,
+      baseVersion: typeof baseVersion === "string" ? baseVersion : undefined,
+      savedAt: new Date().toISOString(),
+      contentDigest: digest(text),
+    };
+    // Store raw UTF-8 Markdown verbatim (no JSON escaping bloat) + tiny metadata sidecar.
+    publish(mdFile, text, () => this.draftNoteDir(id, true));
+    publish(metaFile, JSON.stringify(meta), () => this.draftNoteDir(id, true));
+  }
+
+  async listDrafts(id: string): Promise<DraftLookupResult> {
+    this.checkRoot();
+    checkId(id);
+    const draftsRoot = path.join(directory(this.state, []), "drafts");
+    if (!stat(draftsRoot)?.isDirectory()) {
+      return { drafts: [], unreadableCount: 0 };
+    }
+    const drafts: DurableDraft[] = [];
+    let unreadableCount = 0;
+
+    // 1. Read per-session drafts inside <state>/drafts/<digest(id)>/
+    const noteDirPath = path.join(directory(this.state, ["drafts"]), digest(id));
+    if (stat(noteDirPath)?.isDirectory()) {
+      const noteDir = this.draftNoteDir(id, false);
+      const entries = fs.readdirSync(noteDir, { withFileTypes: true });
+      const seenSessions = new Set<string>();
+
+      for (const entry of entries) {
+        if (entry.name.startsWith(".")) continue;
+        if (!entry.isFile()) {
+          unreadableCount++;
+          continue;
+        }
+        if (entry.name.endsWith(".meta.json")) {
+          const sessionId = entry.name.slice(0, -".meta.json".length);
+          seenSessions.add(sessionId);
+          try {
+            checkSessionId(sessionId);
+            const metaRaw = readText(path.join(noteDir, entry.name));
+            const meta = JSON.parse(metaRaw) as {
+              id?: unknown;
+              sessionId?: unknown;
+              baseVersion?: unknown;
+              savedAt?: unknown;
+              contentDigest?: unknown;
+            };
+            check(
+              meta &&
+                meta.id === id &&
+                meta.sessionId === sessionId &&
+                typeof meta.savedAt === "string",
+              "Corrupt draft metadata."
+            );
+            const mdPath = path.join(noteDir, `${sessionId}.md`);
+            check(stat(mdPath)?.isFile(), "Missing draft content file.");
+            const rawContent = readText(mdPath);
+            if (typeof meta.contentDigest === "string") {
+              check(
+                digest(rawContent) === meta.contentDigest,
+                "Draft checksum mismatch."
+              );
+            }
+            drafts.push({
+              id,
+              sessionId,
+              rawContent,
+              baseVersion:
+                typeof meta.baseVersion === "string"
+                  ? meta.baseVersion
+                  : undefined,
+              savedAt: meta.savedAt,
+              source: "disk",
+            });
+          } catch {
+            unreadableCount++;
+          }
+        }
+      }
+
+      // Check for orphan .md files without a matching .meta.json (e.g. interrupted mid-checkpoint)
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") || !entry.isFile()) continue;
+        if (entry.name.endsWith(".md")) {
+          const sessionId = entry.name.slice(0, -".md".length);
+          if (seenSessions.has(sessionId)) continue;
+          try {
+            checkSessionId(sessionId);
+            const mdPath = path.join(noteDir, entry.name);
+            const rawContent = readText(mdPath);
+            const info = stat(mdPath);
+            drafts.push({
+              id,
+              sessionId,
+              rawContent,
+              baseVersion: undefined, // unknown baseVersion -> treated conservatively as stale!
+              savedAt: info ? info.mtime.toISOString() : new Date().toISOString(),
+              source: "disk",
+            });
+          } catch {
+            unreadableCount++;
+          }
+        } else if (!entry.name.endsWith(".meta.json")) {
+          unreadableCount++;
+        }
+      }
+    } else if (stat(noteDirPath)) {
+      unreadableCount++;
+    }
+
+    // 2. Also read any legacy Phase 4.2 single-file <state>/drafts/<digest(id)>.json
+    const legacyFile = this.legacyDraftPath(id);
+    if (stat(legacyFile)) {
+      try {
+        const parsed = JSON.parse(readText(legacyFile)) as DurableDraft;
+        check(
+          parsed &&
+            parsed.id === id &&
+            typeof parsed.rawContent === "string" &&
+            typeof parsed.savedAt === "string",
+          "Invalid legacy draft."
+        );
+        drafts.push({
+          ...parsed,
+          sessionId: parsed.sessionId || "legacy-draft",
+          source: "disk",
+        });
+      } catch {
+        unreadableCount++;
+      }
+    }
+
+    drafts.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+    return { drafts, unreadableCount };
+  }
+
+  async getDraft(id: string, sessionId?: string): Promise<DurableDraft | null> {
+    if (sessionId !== undefined) checkSessionId(sessionId);
+    const { drafts, unreadableCount } = await this.listDrafts(id);
+    const match = sessionId
+      ? drafts.find((d) => d.sessionId === sessionId) ?? null
+      : drafts[0] ?? null;
+    if (!match && unreadableCount > 0) {
+      throw new VaultError(
+        `Found ${unreadableCount} unreadable unsaved draft file(s) in Orbit state. Inspect the drafts folder before discarding.`
+      );
+    }
+    return match;
+  }
+
+  async clearDraft(id: string, sessionId: string = DEFAULT_DRAFT_SESSION) {
+    this.requireWrite();
+    checkId(id);
+    const draftsRoot = path.join(directory(this.state, []), "drafts");
+    if (!stat(draftsRoot)?.isDirectory()) return;
+
+    if (sessionId === "legacy-draft") {
+      const legacyFile = this.legacyDraftPath(id);
+      if (stat(legacyFile)?.isFile()) {
+        fs.unlinkSync(legacyFile);
+        syncDirectory(draftsRoot);
+      }
+      return;
+    }
+
+    checkSessionId(sessionId);
+    const noteDirPath = path.join(directory(this.state, ["drafts"]), digest(id));
+    if (!stat(noteDirPath)?.isDirectory()) return;
+    const noteDir = this.draftNoteDir(id, false);
+    let removed = false;
+    for (const file of [
+      path.join(noteDir, `${sessionId}.meta.json`),
+      path.join(noteDir, `${sessionId}.md`),
+    ]) {
+      if (stat(file)?.isFile()) {
+        fs.unlinkSync(file);
+        removed = true;
+      }
+    }
+    if (removed) {
+      syncDirectory(noteDir);
+      try {
+        if (fs.readdirSync(noteDir).length === 0) {
+          fs.rmdirSync(noteDir);
+          syncDirectory(draftsRoot);
+        }
+      } catch {}
+    }
+  }
+
   async rescue(id: string, text: string) {
     this.requireWrite();
     checkId(id);
@@ -334,7 +627,32 @@ export class FilesystemRepository implements VaultRepository {
     this.archive(id, text, true);
   }
 
-  async saveNote(input: SaveNoteInput) {
+  async rescueDraft(id: string, sessionId?: string) {
+    this.requireWrite();
+    checkId(id);
+    if (sessionId !== undefined) checkSessionId(sessionId);
+    const { drafts } = await this.listDrafts(id);
+    const draft = sessionId
+      ? drafts.find((d) => d.sessionId === sessionId)
+      : drafts[0];
+    if (!draft) return;
+    // Skip duplicate unsaved archive if the exact same text was just archived by direct rescue.
+    const existing = await this.history(id);
+    if (existing.length > 0 && existing[0].includes("-unsaved-")) {
+      try {
+        const latest = readText(
+          path.join(directory(this.state, ["history", digest(id)]), existing[0])
+        );
+        if (latest === draft.rawContent) return;
+      } catch {}
+    }
+    this.archive(id, draft.rawContent, true);
+  }
+
+  async saveNote(input: SaveNoteInput): Promise<{
+    note: VaultNote | null;
+    conflict?: VaultConflict;
+  }> {
     this.requireWrite();
     check(input);
     const { rawContent } = input;
@@ -347,37 +665,58 @@ export class FilesystemRepository implements VaultRepository {
         "Missing edit version. Reopen the note."
       );
       const parts = id.split("/").slice(0, -1);
-      directory(this.root, parts);
-      const current = this.readNote(id);
-      check(
-        current,
-        "Note removed externally. Keep your text and save a copy."
-      );
-      const conflict = (note: VaultNote) => ({
+      const conflict = (note: VaultNote | null) => ({
         note,
         conflict: {
           noteId: id,
           localContent: rawContent,
-          externalContent: note.rawContent,
+          externalContent: note?.rawContent ?? "",
+          deleted: !note,
           detectedAt: new Date().toISOString(),
         },
       });
-      if (current.rawContent === rawContent) return { note: current };
+      // If parent folder or file was removed/renamed externally, return a deleted conflict immediately
+      // so the UI offers "Save as copy" without forcing a dead-end retry.
+      let parentExists = true;
+      let walkDir = directory(this.root, []);
+      for (const part of parts) {
+        if (!stat(path.join(walkDir, part))) {
+          parentExists = false;
+          break;
+        }
+        walkDir = directory(walkDir, [part]);
+      }
+      if (!parentExists) return conflict(null);
+      const current = this.readNote(id);
+      if (!current) return conflict(null);
+      if (current.rawContent === rawContent) {
+        if (input.sessionId) {
+          await this.clearDraft(id, input.sessionId).catch(() => {});
+        }
+        return { note: current };
+      }
       if (current.version !== input.expectedVersion) return conflict(current);
       this.archive(id, current.rawContent);
-      publish(path.join(this.root, id), rawContent, () => {
-        this.checkRoot();
-        directory(this.root, parts);
-        check(
-          this.readNote(id)?.version === current.version,
-          "Note changed during save. Retry to resolve the conflict."
-        );
-      });
+      try {
+        publish(path.join(this.root, id), rawContent, () => {
+          this.checkRoot();
+          directory(this.root, parts);
+          const rechecked = this.readNote(id);
+          if (!rechecked || rechecked.version !== current.version) {
+            throw new ConflictError(rechecked);
+          }
+        });
+      } catch (error) {
+        if (error instanceof ConflictError) return conflict(error.latest);
+        throw error;
+      }
       const saved = this.readNote(id);
-      check(saved, "Note removed during save. Keep your text and save a copy.");
-      return saved.rawContent === rawContent
-        ? { note: saved }
-        : conflict(saved);
+      if (!saved) return conflict(null);
+      if (saved.rawContent !== rawContent) return conflict(saved);
+      if (input.sessionId) {
+        await this.clearDraft(id, input.sessionId).catch(() => {});
+      }
+      return { note: saved };
     }
 
     check(typeof input.folder === "string" && typeof input.title === "string");
@@ -394,12 +733,14 @@ export class FilesystemRepository implements VaultRepository {
     }
     parts.forEach(checkSegment);
     const parent = directory(this.root, parts, true);
-    const names = new Map(
-      fs
-        .readdirSync(parent)
-        .map((name) => [name.normalize().toLowerCase(), name])
-    );
-    for (let i = 1; ; i++) {
+    const readNames = () =>
+      new Map(
+        fs
+          .readdirSync(parent)
+          .map((name) => [name.normalize().toLowerCase(), name])
+      );
+    let names = readNames();
+    for (let i = 1; i <= 1000; i++) {
       const name = `${title}${i === 1 ? "" : " " + i}.md`;
       checkSegment(name);
       const found = names.get(name.normalize().toLowerCase());
@@ -411,7 +752,20 @@ export class FilesystemRepository implements VaultRepository {
         }
         continue;
       }
-      publish(path.join(parent, name), rawContent);
+      try {
+        publish(path.join(parent, name), rawContent);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === "EEXIST") {
+          names = readNames();
+          if (input.openExisting === true) {
+            const existingName = names.get(name.normalize().toLowerCase()) ?? name;
+            const note = this.readNote([...parts, existingName].join("/"));
+            if (note) return { note };
+          }
+          continue;
+        }
+        throw error;
+      }
       const saved = this.readNote([...parts, name].join("/"));
       check(
         saved?.rawContent === rawContent,
@@ -419,6 +773,7 @@ export class FilesystemRepository implements VaultRepository {
       );
       return { note: saved };
     }
+    throw new VaultError("Could not choose an unused filename. Pick another title.");
   }
 
   async history(id: string) {
@@ -433,23 +788,25 @@ export class FilesystemRepository implements VaultRepository {
       .reverse();
   }
 
-  async recover(id: string, revision: string) {
+  async recover(id: string, revision: string): Promise<VaultNote> {
     this.requireWrite();
     checkId(id);
     checkSegment(revision);
     check(revision.endsWith(".md"));
     const dir = directory(this.state, ["history", digest(id)]);
     const rawContent = readText(path.join(dir, revision));
-    return (
+    const saved = (
       await this.saveNote({
         folder: id.includes("/") ? path.dirname(id) : "/",
-        title: path.basename(id).slice(0, -3) + " (recovered)",
+        title: makeSafeCopyTitle(path.basename(id).slice(0, -3), " (recovered)"),
         rawContent,
       })
     ).note;
+    check(saved, "Could not create recovered copy.");
+    return saved;
   }
 
-  async createLinkedDraft(input: CreateDraftInput) {
+  async createLinkedDraft(input: CreateDraftInput): Promise<VaultNote> {
     this.requireWrite();
     check(
       input &&
@@ -468,25 +825,38 @@ export class FilesystemRepository implements VaultRepository {
       { ...input, sourceTitle: source.title },
       await this.listNotes()
     );
-    return (await this.saveNote(draft)).note;
+    const saved = (await this.saveNote(draft)).note;
+    check(saved, "Could not create linked draft.");
+    return saved;
   }
 
   private settings() {
     this.checkRoot();
-    const file = path.join(directory(this.state, []), "settings.json");
-    if (!stat(file))
-      return {
-        favorites: this.demo ? DEFAULT_FAVORITE_IDS : [],
-        preferences: {},
-      };
-    const settings = JSON.parse(readText(file)) as {
-      favorites: string[];
-      preferences: Partial<OrbitPreferences>;
+    const stateDir = directory(this.state, []);
+    const file = path.join(stateDir, "settings.json");
+    const defaults = {
+      favorites: this.demo ? DEFAULT_FAVORITE_IDS : [],
+      preferences: {} as Partial<OrbitPreferences>,
     };
-    validatePreferences(settings.preferences);
-    check(Array.isArray(settings.favorites));
-    settings.favorites.forEach(checkId);
-    return settings;
+    if (!stat(file)) return defaults;
+    try {
+      const settings = JSON.parse(readText(file)) as {
+        favorites: string[];
+        preferences: Partial<OrbitPreferences>;
+      };
+      validatePreferences(settings.preferences);
+      check(Array.isArray(settings.favorites));
+      settings.favorites.forEach(checkId);
+      return settings;
+    } catch {
+      // Preserve corrupt settings file outside active path and fall back to safe defaults
+      // so corrupt preferences can never lock the user out of their vault.
+      try {
+        const stamp = new Date().toISOString().replaceAll(":", "-");
+        fs.renameSync(file, path.join(stateDir, `settings.corrupt-${stamp}.json`));
+      } catch {}
+      return defaults;
+    }
   }
 
   private writeSettings(

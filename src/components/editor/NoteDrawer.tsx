@@ -39,12 +39,19 @@ export function NoteDrawer() {
     draftContent,
     isDirty,
     activeConflict,
+    recoveredDraft,
+    recoveredDraftCount,
+    recoveredDraftStale,
+    draftLoadError,
     closeDrawer,
     setEditorMode,
     setDraftContent,
     saveActiveNote,
     saveConflictAsCopy,
     acceptExternalConflict,
+    restoreRecoveredDraft,
+    saveRecoveredDraftAsCopy,
+    discardRecoveredDraft,
     toggleFavorite,
     updatePreferences,
     openNoteInDrawer,
@@ -74,7 +81,9 @@ export function NoteDrawer() {
     if (!editable) return;
     const el = textareaRef.current;
     if (!el) {
-      setDraftContent(`${draftContent}\n${snippet}`);
+      setDraftContent(
+        preserveLineEndings(draftContent, `${draftContent}\n${snippet}`)
+      );
       return;
     }
     const start = el.selectionStart ?? draftContent.length;
@@ -280,6 +289,122 @@ export function NoteDrawer() {
             >
               {activeConflict.deleted ? "Discard edits" : "Load external"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Unreadable Draft Warning Banner (never silently hide corrupt/unreadable recovery files) */}
+      {draftLoadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-orbit-resources/35 bg-orbit-resources/12 px-4 py-2 text-[12.5px] text-orbit-ivory"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle
+              className="h-4 w-4 shrink-0 text-orbit-resources"
+              strokeWidth={1.6}
+            />
+            <span>{draftLoadError}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Durable Unsaved Draft Recovery Banner (non-destructive; blocks silent overwrite on stale drafts & blocks discard in read-only mode) */}
+      {!activeConflict && !isDirty && recoveredDraft && (
+        <div
+          role="status"
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-[12.5px] ${
+            recoveredDraftStale
+              ? "border-orbit-resources/35 bg-orbit-resources/12"
+              : "border-orbit-accent/35 bg-orbit-accent/10"
+          }`}
+        >
+          <div className="flex items-center gap-2 text-orbit-ivory">
+            <AlertTriangle
+              className={`h-4 w-4 shrink-0 ${
+                recoveredDraftStale ? "text-orbit-resources" : "text-orbit-accent"
+              }`}
+              strokeWidth={1.6}
+            />
+            <span>
+              {recoveredDraftStale ? (
+                <>
+                  Older unsaved draft from{" "}
+                  <span className="font-mono text-[11.5px]">
+                    {recoveredDraft.savedAt.slice(0, 19).replace("T", " ")} UTC
+                  </span>
+                  {recoveredDraftCount > 1
+                    ? ` (1 of ${recoveredDraftCount} drafts)`
+                    : ""}
+                  ; note changed on disk afterward. Save as copy to preserve both versions.
+                </>
+              ) : (
+                <>
+                  Unsaved draft found from{" "}
+                  <span className="font-mono text-[11.5px]">
+                    {recoveredDraft.savedAt.slice(0, 19).replace("T", " ")} UTC
+                  </span>
+                  {recoveredDraftCount > 1
+                    ? ` (1 of ${recoveredDraftCount} drafts)`
+                    : ""}
+                  . Disk file was not modified.
+                </>
+              )}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {editable ? (
+              <>
+                {recoveredDraftStale ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={copying}
+                      onClick={() => void saveRecoveredDraftAsCopy()}
+                      className="rounded-md bg-orbit-accent px-2.5 py-1 text-[12px] font-medium text-orbit-void hover:bg-orbit-ivory"
+                    >
+                      Save draft as copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={restoreRecoveredDraft}
+                      className="rounded-md bg-orbit-elevated px-2.5 py-1 text-[12px] text-orbit-ivory ring-1 ring-white/[0.1] hover:bg-orbit-hover"
+                    >
+                      Review in conflict mode
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={restoreRecoveredDraft}
+                      className="rounded-md bg-orbit-accent px-2.5 py-1 text-[12px] font-medium text-orbit-void hover:bg-orbit-ivory"
+                    >
+                      Restore draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={copying}
+                      onClick={() => void saveRecoveredDraftAsCopy()}
+                      className="rounded-md bg-orbit-elevated px-2.5 py-1 text-[12px] text-orbit-ivory ring-1 ring-white/[0.1] hover:bg-orbit-hover"
+                    >
+                      Save as copy
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void discardRecoveredDraft()}
+                  className="rounded-md bg-orbit-elevated px-2.5 py-1 text-[12px] text-orbit-secondary ring-1 ring-white/[0.1] hover:text-orbit-text"
+                >
+                  Discard draft
+                </button>
+              </>
+            ) : (
+              <span className="font-mono text-[11px] text-orbit-secondary">
+                Read-only · Draft preserved
+              </span>
+            )}
           </div>
         </div>
       )}

@@ -1,5 +1,7 @@
 import type {
   CreateDraftInput,
+  DraftLookupResult,
+  DurableDraft,
   OrbitPreferences,
   SaveNoteInput,
   VaultNote,
@@ -21,6 +23,10 @@ class HttpVaultRepository implements VaultRepository {
   private vaultKey?: string;
   demo = false;
   writable = false;
+
+  getVaultKey() {
+    return this.vaultKey;
+  }
 
   private async request<T>(action: string, input?: unknown): Promise<T> {
     const response = await fetch("/api/vault", {
@@ -75,8 +81,36 @@ class HttpVaultRepository implements VaultRepository {
   createFolder(folder: string) {
     return this.request<void>("folder", folder);
   }
-  // Start oversized requests while the close warning is still open.
-  async rescue(id: string, rawContent: string, phase: string) {
+  saveDraft(
+    id: string,
+    rawContent: string,
+    baseVersion?: string,
+    sessionId?: string
+  ) {
+    return this.request<void>("draftSave", {
+      id,
+      rawContent,
+      baseVersion,
+      sessionId,
+    });
+  }
+  getDraft(id: string, sessionId?: string) {
+    return this.request<DurableDraft | null>("draftGet", { id, sessionId });
+  }
+  listDrafts(id: string) {
+    return this.request<DraftLookupResult>("draftList", id);
+  }
+  clearDraft(id: string, sessionId?: string) {
+    return this.request<void>("draftClear", { id, sessionId });
+  }
+  // Small drafts use sendBeacon on pagehide; oversized drafts start during beforeunload
+  // and also queue a tiny sendBeacon fallback to promote this session's server-side draft checkpoint.
+  async rescue(
+    id: string,
+    rawContent: string,
+    phase: string,
+    sessionId?: string
+  ) {
     const body = JSON.stringify({
       action: "rescue",
       input: { id, rawContent },
@@ -84,8 +118,23 @@ class HttpVaultRepository implements VaultRepository {
     });
     const payload = new Blob([body], { type: "application/json" });
     if (payload.size > 60 * 1024) {
-      if (phase === "beforeunload") await this.request("rescue", { id, rawContent });
-    } else if (phase === "pagehide" && !navigator.sendBeacon("/api/vault", payload)) {
+      if (phase === "beforeunload") {
+        await this.request("rescue", { id, rawContent });
+      } else if (phase === "pagehide") {
+        const promoteBody = JSON.stringify({
+          action: "rescueDraft",
+          input: { id, sessionId },
+          vaultKey: this.vaultKey,
+        });
+        navigator.sendBeacon(
+          "/api/vault",
+          new Blob([promoteBody], { type: "application/json" })
+        );
+      }
+    } else if (
+      phase === "pagehide" &&
+      !navigator.sendBeacon("/api/vault", payload)
+    ) {
       throw new Error("Exit snapshot could not be queued. Save before closing.");
     }
   }

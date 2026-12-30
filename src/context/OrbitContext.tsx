@@ -15,6 +15,7 @@ import {
   CameraPose,
   CreateDraftInput,
   DatasetScale,
+  DurableDraft,
   EditorMode,
   IndexedNote,
   MapMode,
@@ -39,6 +40,145 @@ import { defaultRepository } from "@/lib/vault/http";
 const disk = defaultRepository.kind === "filesystem" ? defaultRepository : null;
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Vault operation failed.";
+
+const LOCAL_DRAFT_PREFIX = "orbit.draft.v2:";
+const MAX_LOCAL_DRAFT_CHARS = 3_500_000;
+
+// Generate a strictly per-window/per-document session ID in memory (never stored in
+// sessionStorage, which window.open and Duplicate Tab clone across concurrent windows).
+function createWindowSessionId(): string {
+  if (typeof window === "undefined") return "server-session";
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const WINDOW_SESSION_ID = createWindowSessionId();
+
+function localDraftKey(
+  vaultKey: string | undefined,
+  sessionId: string,
+  noteId: string
+) {
+  return `${LOCAL_DRAFT_PREFIX}${vaultKey ?? "local"}:${sessionId}:${noteId}`;
+}
+
+function writeLocalDraft(
+  vaultKey: string | undefined,
+  draft: DurableDraft
+): void {
+  if (typeof window === "undefined") return;
+  if (draft.rawContent.length > MAX_LOCAL_DRAFT_CHARS) return;
+  try {
+    window.localStorage.setItem(
+      localDraftKey(vaultKey, draft.sessionId, draft.id),
+      JSON.stringify({ ...draft, source: "browser" })
+    );
+  } catch {
+    // Never block editing if browser storage quota is exceeded.
+  }
+}
+
+function readLocalDraftsForNote(
+  vaultKey: string | undefined,
+  noteId: string
+): { drafts: DurableDraft[]; unreadableCount: number } {
+  if (typeof window === "undefined") return { drafts: [], unreadableCount: 0 };
+  const prefix = `${LOCAL_DRAFT_PREFIX}${vaultKey ?? "local"}:`;
+  const suffix = `:${noteId}`;
+  const legacyKey = `orbit.draft.v1:${vaultKey ?? "local"}:${noteId}`;
+  const drafts: DurableDraft[] = [];
+  let unreadableCount = 0;
+
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      const isV2 = key.startsWith(prefix) && key.endsWith(suffix);
+      const isLegacy = key === legacyKey;
+      if (!isV2 && !isLegacy) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as Partial<DurableDraft>;
+        if (
+          !parsed ||
+          parsed.id !== noteId ||
+          typeof parsed.rawContent !== "string" ||
+          typeof parsed.savedAt !== "string"
+        ) {
+          unreadableCount++;
+          continue;
+        }
+        const parsedSession =
+          typeof parsed.sessionId === "string" && parsed.sessionId
+            ? parsed.sessionId
+            : isLegacy
+              ? "legacy-draft"
+              : key.slice(prefix.length, key.length - suffix.length);
+        drafts.push({
+          id: noteId,
+          sessionId: parsedSession,
+          rawContent: parsed.rawContent,
+          baseVersion:
+            typeof parsed.baseVersion === "string"
+              ? parsed.baseVersion
+              : undefined,
+          savedAt: parsed.savedAt,
+          source: "browser",
+        });
+      } catch {
+        unreadableCount++;
+      }
+    }
+  } catch {
+    // Browser storage inaccessible.
+  }
+
+  return { drafts, unreadableCount };
+}
+
+function clearLocalDraft(
+  vaultKey: string | undefined,
+  sessionId: string,
+  noteId: string
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (sessionId === "legacy-draft") {
+      window.localStorage.removeItem(
+        `orbit.draft.v1:${vaultKey ?? "local"}:${noteId}`
+      );
+    } else {
+      window.localStorage.removeItem(localDraftKey(vaultKey, sessionId, noteId));
+    }
+  } catch {}
+}
+
+function makeClientSafeCopyTitle(baseTitle: string, suffix: string): string {
+  const cleaned = baseTitle
+    .replace(/\.md$/i, "")
+    .replace(/[\\/:[\]#|\x00-\x1f]/g, "-")
+    .replace(/^\.+/, "")
+    .trim();
+  const stem = cleaned || "Untitled";
+  const encoder = new TextEncoder();
+  const maxStemBytes = Math.max(
+    16,
+    255 - encoder.encode(suffix).length - encoder.encode(" 999.md").length
+  );
+  let trimmed = "";
+  let usedBytes = 0;
+  for (const ch of Array.from(stem)) {
+    const chBytes = encoder.encode(ch).length;
+    if (usedBytes + chBytes > maxStemBytes) break;
+    trimmed += ch;
+    usedBytes += chBytes;
+  }
+  const safeStem = trimmed.trim().replace(/^\.+/, "") || "Untitled";
+  return `${safeStem}${suffix}`;
+}
 
 export function useUnsavedWarning(enabled: boolean) {
   useLayoutEffect(() => {
@@ -107,6 +247,10 @@ interface OrbitContextValue {
   draftContent: string;
   isDirty: boolean;
   activeConflict: VaultConflict | null;
+  recoveredDraft: DurableDraft | null;
+  recoveredDraftCount: number;
+  recoveredDraftStale: boolean;
+  draftLoadError: string;
   unsavedPrompt: UnsavedPromptState | null;
   searchOpen: boolean;
   newNoteOpen: boolean;
@@ -146,6 +290,10 @@ interface OrbitContextValue {
   saveActiveNote: () => Promise<boolean>;
   saveConflictAsCopy: () => Promise<void>;
   acceptExternalConflict: () => void;
+  restoreRecoveredDraft: () => void;
+  saveRecoveredDraftAsCopy: () => Promise<void>;
+  discardRecoveredDraft: () => Promise<void>;
+  registerRecoveredNote: (note: VaultNote) => void;
   dismissUnsavedPrompt: () => void;
   toggleFavorite: (id: string) => Promise<void>;
   updatePreferences: (patch: Partial<OrbitPreferences>) => void;
@@ -197,6 +345,10 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const revision = useRef<string | undefined>(undefined);
   const mutation = useRef(0);
   const saving = useRef(false);
+  const draftContentRef = useRef("");
+  const tabSessionIdRef = useRef<string>(WINDOW_SESSION_ID);
+  const conflictDraftSessionRef = useRef<string | null>(null);
+  const [pendingManualSave, setPendingManualSave] = useState(false);
   const [copying, setCopying] = useState(false);
   const [busy, setBusy] = useState(false);
   const writable = ready && (!disk || disk.writable);
@@ -241,6 +393,12 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [activeConflict, setActiveConflict] = useState<VaultConflict | null>(
     null
   );
+  const [recoveredDraft, setRecoveredDraft] = useState<DurableDraft | null>(
+    null
+  );
+  const [recoveredDraftCount, setRecoveredDraftCount] = useState(0);
+  const [draftLoadError, setDraftLoadError] = useState("");
+  const [draftLookupSeq, setDraftLookupSeq] = useState(0);
   const [unsavedPrompt, setUnsavedPrompt] = useState<UnsavedPromptState | null>(
     null
   );
@@ -446,11 +604,65 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   }, [ready]);
 
   useEffect(() => {
+    draftContentRef.current = draftContent;
+  }, [draftContent]);
+
+  useEffect(() => {
     if (!isDirty) setSaveFailure("");
   }, [isDirty]);
-  useUnsavedWarning(isDirty);
 
-  // Tab closure can beat the debounce or the acknowledgment of an earlier edit.
+  // Durable in-progress draft checkpoint (independent of browser exit events):
+  // Mirrors dirty text to localStorage + one atomic server draft slot so browser crashes,
+  // refreshes, and oversized (>60 KiB) closes remain recoverable without spamming history.
+  useEffect(() => {
+    if (
+      !isDirty ||
+      !selectedNoteId ||
+      !disk ||
+      !writable ||
+      datasetScale !== "demo"
+    )
+      return;
+
+    const noteId = selectedNoteId;
+    const content = draftContent;
+    const baseVersion = openedNote?.version;
+    const vaultKey = disk.getVaultKey();
+    const sessionId = tabSessionIdRef.current;
+    const isLarge = content.length > 55_000;
+
+    const persistCheckpoint = () => {
+      writeLocalDraft(vaultKey, {
+        id: noteId,
+        sessionId,
+        rawContent: content,
+        baseVersion,
+        savedAt: new Date().toISOString(),
+        source: "browser",
+      });
+      void disk.saveDraft(noteId, content, baseVersion, sessionId).catch(() => {
+        // Best-effort durable checkpoint; local shadow remains intact.
+      });
+    };
+
+    if (isLarge) {
+      persistCheckpoint();
+      return;
+    }
+
+    const timer = window.setTimeout(persistCheckpoint, 400);
+    return () => window.clearTimeout(timer);
+  }, [
+    isDirty,
+    selectedNoteId,
+    draftContent,
+    openedNote?.version,
+    writable,
+    datasetScale,
+  ]);
+
+  // Register exit rescue BEFORE useUnsavedWarning so oversized fetch/localShadow dispatches
+  // before the leave-confirmation dialog returns and potentially tears down the renderer.
   useLayoutEffect(() => {
     if (
       !isDirty ||
@@ -460,9 +672,19 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       datasetScale !== "demo"
     )
       return;
+    const vaultKey = disk.getVaultKey();
+    const sessionId = tabSessionIdRef.current;
     const rescue = (event: Event) => {
+      writeLocalDraft(vaultKey, {
+        id: selectedNoteId,
+        sessionId,
+        rawContent: draftContent,
+        baseVersion: openedNote?.version,
+        savedAt: new Date().toISOString(),
+        source: "browser",
+      });
       void disk
-        .rescue(selectedNoteId, draftContent, event.type)
+        .rescue(selectedNoteId, draftContent, event.type, sessionId)
         .catch((error) => showToast(errorMessage(error)));
     };
     window.addEventListener("beforeunload", rescue);
@@ -475,9 +697,106 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     isDirty,
     selectedNoteId,
     draftContent,
+    openedNote?.version,
     writable,
     datasetScale,
     showToast,
+  ]);
+  useUnsavedWarning(isDirty);
+
+  // Check for durable per-session crash/refresh drafts whenever opening a clean note.
+  // Never silently hide unreadable drafts as nonexistent.
+  useEffect(() => {
+    if (!drawerOpen || !selectedNote || datasetScale !== "demo" || !disk) {
+      setRecoveredDraft(null);
+      setRecoveredDraftCount(0);
+      setDraftLoadError("");
+      return;
+    }
+    if (isDirty || activeConflict) return;
+
+    let cancelled = false;
+    const noteId = selectedNote.id;
+    const diskContent = selectedNote.rawContent;
+    const vaultKey = disk.getVaultKey();
+    const ownSessionId = tabSessionIdRef.current;
+
+    (async () => {
+      const localLookup = readLocalDraftsForNote(vaultKey, noteId);
+      let serverDrafts: DurableDraft[] = [];
+      let serverUnreadable = 0;
+      let fetchError = "";
+
+      try {
+        const res = await disk.listDrafts(noteId);
+        serverDrafts = res.drafts;
+        serverUnreadable = res.unreadableCount;
+      } catch (error) {
+        fetchError = errorMessage(error);
+      }
+      if (cancelled) return;
+
+      const totalUnreadable = serverUnreadable + localLookup.unreadableCount;
+      if (fetchError) {
+        setDraftLoadError(
+          `Could not check unsaved drafts: ${fetchError}`
+        );
+      } else if (totalUnreadable > 0) {
+        setDraftLoadError(
+          `Found ${totalUnreadable} unreadable unsaved draft file(s) for this note. Inspect Orbit's drafts folder before making changes.`
+        );
+      } else {
+        setDraftLoadError("");
+      }
+
+      // Deduplicate by sessionId (preferring server disk draft over browser shadow for same session)
+      const bySession = new Map<string, DurableDraft>();
+      for (const d of localLookup.drafts) {
+        if (d.rawContent === diskContent) {
+          if (writable && d.sessionId === ownSessionId) {
+            clearLocalDraft(vaultKey, ownSessionId, noteId);
+          }
+          continue;
+        }
+        bySession.set(d.sessionId, d);
+      }
+      for (const d of serverDrafts) {
+        if (d.rawContent === diskContent) continue;
+        const existing = bySession.get(d.sessionId);
+        if (!existing || d.savedAt >= existing.savedAt) {
+          bySession.set(d.sessionId, d);
+        }
+      }
+
+      const candidates = Array.from(bySession.values());
+      if (candidates.length === 0) {
+        setRecoveredDraft(null);
+        setRecoveredDraftCount(0);
+        return;
+      }
+      // Prefer this window's own session draft first, then newest across sessions
+      candidates.sort((a, b) => {
+        if (a.sessionId === ownSessionId && b.sessionId !== ownSessionId)
+          return -1;
+        if (b.sessionId === ownSessionId && a.sessionId !== ownSessionId)
+          return 1;
+        return b.savedAt.localeCompare(a.savedAt);
+      });
+      setRecoveredDraftCount(candidates.length);
+      setRecoveredDraft(candidates[0]);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    drawerOpen,
+    selectedNote,
+    datasetScale,
+    isDirty,
+    activeConflict,
+    writable,
+    draftLookupSeq,
   ]);
 
   // Direct 1st-degree and optional 2nd-degree neighborhood sets
@@ -590,7 +909,29 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     if (!unsavedPrompt || saving.current) return;
     setSaveFailure("");
     setActiveConflict(null);
+    setRecoveredDraft(null);
     setDeletedNote(null);
+    if (selectedNoteId && writable) {
+      const ownSessionId = tabSessionIdRef.current;
+      clearLocalDraft(disk?.getVaultKey(), ownSessionId, selectedNoteId);
+      if (disk && datasetScale === "demo") {
+        void disk.clearDraft(selectedNoteId, ownSessionId).catch(() => {});
+        if (
+          conflictDraftSessionRef.current &&
+          conflictDraftSessionRef.current !== ownSessionId
+        ) {
+          clearLocalDraft(
+            disk.getVaultKey(),
+            conflictDraftSessionRef.current,
+            selectedNoteId
+          );
+          void disk
+            .clearDraft(selectedNoteId, conflictDraftSessionRef.current)
+            .catch(() => {});
+        }
+      }
+    }
+    conflictDraftSessionRef.current = null;
     if (deletedNote) {
       setDrawerOpen(false);
       setSelectedNoteId(null);
@@ -599,7 +940,14 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       setDraftContent(selectedNote.rawContent);
     }
     unsavedPrompt.proceed();
-  }, [deletedNote, selectedNote, unsavedPrompt]);
+  }, [
+    datasetScale,
+    deletedNote,
+    selectedNote,
+    selectedNoteId,
+    unsavedPrompt,
+    writable,
+  ]);
 
   const applySelectAndSyncEditor = useCallback(
     (
@@ -613,6 +961,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       if (id) setSelectedFolder(null);
       setDeletedNote(null);
       setActiveConflict(null);
+      setRecoveredDraft(null);
+      setDraftLoadError("");
+      conflictDraftSessionRef.current = null;
       if (!id) {
         setDrawerOpen(false);
         return;
@@ -652,13 +1003,14 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   /** Selects a folder constellation in list + scene + inspector without unsolicited zoom */
   const selectFolder = useCallback(
     (folder: TopFolder | null) => {
+      if (folder === null && selectedFolder === null && !selectedNoteId) return;
       guardUnsavedChanges("select folder", () => {
         setSelectedNoteId(null);
         setDrawerOpen(false);
         setSelectedFolder((prev) => (prev === folder ? null : folder));
       });
     },
-    [guardUnsavedChanges]
+    [guardUnsavedChanges, selectedFolder, selectedNoteId]
   );
 
   const pendingPrefs = useRef<Partial<OrbitPreferences>>({});
@@ -817,31 +1169,66 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     if (
       !selectedNote ||
       activeConflict ||
-      saving.current ||
       !writable ||
       datasetScale !== "demo"
     )
       return false;
+    if (saving.current) {
+      setPendingManualSave(true);
+      return false;
+    }
     if (!isDirty) return true;
     saving.current = true;
+    setPendingManualSave(false);
     setBusy(true);
+    const contentToSave = draftContentRef.current;
+    const ownSessionId = tabSessionIdRef.current;
     try {
       const res = await defaultRepository.saveNote({
         id: selectedNote.id,
         title: selectedNote.title,
         folder: selectedNote.folder,
         subfolder: selectedNote.subfolder,
-        rawContent: draftContent,
+        rawContent: contentToSave,
         expectedUpdatedAt: openedNote?.updatedAt,
         expectedVersion: openedNote?.version,
+        sessionId: ownSessionId,
       });
       setSaveFailure("");
-      rememberNote(res.note);
+      if (res.note) {
+        rememberNote(res.note);
+      }
       if (res.conflict) {
+        if (res.conflict.deleted) setDeletedNote(selectedNote);
         setActiveConflict(res.conflict);
         return false;
       }
-      setOpenedNote(res.note);
+      if (res.note) {
+        setOpenedNote(res.note);
+        if (draftContentRef.current === res.note.rawContent) {
+          clearLocalDraft(disk?.getVaultKey(), ownSessionId, selectedNote.id);
+          const restoredSession = conflictDraftSessionRef.current;
+          if (restoredSession && restoredSession !== ownSessionId) {
+            clearLocalDraft(
+              disk?.getVaultKey(),
+              restoredSession,
+              selectedNote.id
+            );
+            if (disk && datasetScale === "demo") {
+              void disk
+                .clearDraft(selectedNote.id, restoredSession)
+                .catch(() => {});
+            }
+          }
+          conflictDraftSessionRef.current = null;
+          setRecoveredDraft((prev) =>
+            prev?.sessionId === ownSessionId ||
+            prev?.sessionId === restoredSession
+              ? null
+              : prev
+          );
+        }
+      }
       return true;
     } catch (error) {
       setSaveFailure(errorMessage(error));
@@ -856,9 +1243,34 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     writable,
     datasetScale,
     isDirty,
-    draftContent,
     openedNote,
     rememberNote,
+  ]);
+
+  // If the user pressed Cmd+S while an earlier save was in flight, flush the latest
+  // draft immediately after state updates with the fresh note version.
+  useEffect(() => {
+    if (
+      !pendingManualSave ||
+      busy ||
+      !isDirty ||
+      activeConflict ||
+      saveFailure ||
+      !writable ||
+      datasetScale !== "demo"
+    )
+      return;
+    setPendingManualSave(false);
+    void saveActiveNote();
+  }, [
+    pendingManualSave,
+    busy,
+    isDirty,
+    activeConflict,
+    saveFailure,
+    writable,
+    datasetScale,
+    saveActiveNote,
   ]);
 
   useEffect(() => {
@@ -897,11 +1309,31 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     setCopying(true);
     try {
       const { note } = await defaultRepository.saveNote({
-        title: selectedNote.title + " (Orbit copy)",
+        title: makeClientSafeCopyTitle(selectedNote.title, " (Orbit copy)"),
         folder: selectedNote.folder,
         subfolder: selectedNote.subfolder,
         rawContent: draftContent,
       });
+      if (!note) throw new Error("Could not create conflict copy.");
+      const ownSessionId = tabSessionIdRef.current;
+      clearLocalDraft(disk?.getVaultKey(), ownSessionId, selectedNote.id);
+      if (disk && writable && datasetScale === "demo") {
+        void disk.clearDraft(selectedNote.id, ownSessionId).catch(() => {});
+        if (
+          conflictDraftSessionRef.current &&
+          conflictDraftSessionRef.current !== ownSessionId
+        ) {
+          clearLocalDraft(
+            disk.getVaultKey(),
+            conflictDraftSessionRef.current,
+            selectedNote.id
+          );
+          void disk
+            .clearDraft(selectedNote.id, conflictDraftSessionRef.current)
+            .catch(() => {});
+        }
+      }
+      conflictDraftSessionRef.current = null;
       rememberNote(note);
       applySelectAndSyncEditor(note.id, true, "edit", note);
       showToast(`Saved copy · ${note.title}`);
@@ -913,11 +1345,13 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     }
   }, [
     activeConflict,
+    datasetScale,
     selectedNote,
     draftContent,
     rememberNote,
     applySelectAndSyncEditor,
     showToast,
+    writable,
   ]);
 
   const acceptExternalConflict = useCallback(() => {
@@ -927,12 +1361,135 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       !window.confirm("Discard your local edits and load the disk version?")
     )
       return;
+    if (writable) {
+      const ownSessionId = tabSessionIdRef.current;
+      clearLocalDraft(disk?.getVaultKey(), ownSessionId, activeConflict.noteId);
+      if (disk && datasetScale === "demo") {
+        void disk
+          .clearDraft(activeConflict.noteId, ownSessionId)
+          .catch(() => {});
+        if (
+          conflictDraftSessionRef.current &&
+          conflictDraftSessionRef.current !== ownSessionId
+        ) {
+          clearLocalDraft(
+            disk.getVaultKey(),
+            conflictDraftSessionRef.current,
+            activeConflict.noteId
+          );
+          void disk
+            .clearDraft(activeConflict.noteId, conflictDraftSessionRef.current)
+            .catch(() => {});
+        }
+      }
+    }
+    conflictDraftSessionRef.current = null;
     applySelectAndSyncEditor(
       activeConflict.deleted ? null : activeConflict.noteId,
       true,
       "read"
     );
-  }, [activeConflict, applySelectAndSyncEditor]);
+  }, [activeConflict, applySelectAndSyncEditor, datasetScale, writable]);
+
+  const recoveredDraftStale = useMemo(() => {
+    if (!recoveredDraft || !selectedNote) return false;
+    if (!recoveredDraft.baseVersion || !selectedNote.version) return true;
+    return recoveredDraft.baseVersion !== selectedNote.version;
+  }, [recoveredDraft, selectedNote]);
+
+  const restoreRecoveredDraft = useCallback(() => {
+    if (!recoveredDraft || !selectedNote || !writable) return;
+    const isStale =
+      !recoveredDraft.baseVersion ||
+      !selectedNote.version ||
+      recoveredDraft.baseVersion !== selectedNote.version;
+    setDraftContent(recoveredDraft.rawContent);
+    setEditorMode("edit");
+    conflictDraftSessionRef.current = recoveredDraft.sessionId;
+    if (isStale) {
+      // Never allow a stale draft to overwrite newer disk content automatically.
+      // Enter explicit conflict mode so autosave is paused and the user must choose
+      // "Save as copy" or "Load external".
+      setActiveConflict({
+        noteId: selectedNote.id,
+        localContent: recoveredDraft.rawContent,
+        externalContent: selectedNote.rawContent,
+        detectedAt: new Date().toISOString(),
+      });
+      setRecoveredDraft(null);
+      showToast(
+        "Disk note changed after this draft. Save as copy to keep both versions."
+      );
+      return;
+    }
+    setRecoveredDraft(null);
+    showToast("Restored unsaved draft into editor.");
+  }, [recoveredDraft, selectedNote, showToast, writable]);
+
+  const saveRecoveredDraftAsCopy = useCallback(async () => {
+    if (!selectedNote || !recoveredDraft || saving.current || !writable) return;
+    saving.current = true;
+    setCopying(true);
+    try {
+      const { note } = await defaultRepository.saveNote({
+        title: makeClientSafeCopyTitle(selectedNote.title, " (recovered)"),
+        folder: selectedNote.folder,
+        subfolder: selectedNote.subfolder,
+        rawContent: recoveredDraft.rawContent,
+      });
+      if (!note) throw new Error("Could not save recovered draft copy.");
+      clearLocalDraft(
+        disk?.getVaultKey(),
+        recoveredDraft.sessionId,
+        selectedNote.id
+      );
+      if (disk && datasetScale === "demo") {
+        await disk
+          .clearDraft(selectedNote.id, recoveredDraft.sessionId)
+          .catch(() => {});
+      }
+      setRecoveredDraft(null);
+      rememberNote(note);
+      applySelectAndSyncEditor(note.id, true, "read", note);
+      showToast(`Saved recovered draft as ${note.path}`);
+    } catch (error) {
+      showToast(errorMessage(error));
+    } finally {
+      saving.current = false;
+      setCopying(false);
+    }
+  }, [
+    applySelectAndSyncEditor,
+    datasetScale,
+    recoveredDraft,
+    rememberNote,
+    selectedNote,
+    showToast,
+    writable,
+  ]);
+
+  const discardRecoveredDraft = useCallback(async () => {
+    if (!recoveredDraft) return;
+    if (!writable) {
+      showToast("Read-only mode cannot discard recovery data.");
+      return;
+    }
+    const { id: noteId, sessionId } = recoveredDraft;
+    clearLocalDraft(disk?.getVaultKey(), sessionId, noteId);
+    if (disk && datasetScale === "demo") {
+      await disk.clearDraft(noteId, sessionId).catch(() => {});
+    }
+    setRecoveredDraft(null);
+    setDraftLookupSeq((s) => s + 1);
+    showToast("Discarded unsaved draft.");
+  }, [datasetScale, recoveredDraft, showToast, writable]);
+
+  const registerRecoveredNote = useCallback(
+    (note: VaultNote) => {
+      rememberNote(note);
+    },
+    [rememberNote]
+  );
 
   const toggleFavorite = useCallback(
     async (id: string) => {
@@ -1048,6 +1605,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
               rawContent: buildDailyNoteTemplate(date, !disk || disk.demo),
             })
           ).note;
+        if (!note) throw new Error("Could not open daily note.");
         setDatasetScaleState("demo");
         rememberNote(note);
         applySelectAndSyncEditor(
@@ -1100,6 +1658,7 @@ ${input.body}
         folder: input.folder,
         rawContent,
       });
+      if (!note) throw new Error("Could not create note.");
       setDatasetScaleState("demo");
       rememberNote(note);
       applySelectAndSyncEditor(note.id, true, "edit", note);
@@ -1343,6 +1902,10 @@ ${input.body}
       draftContent,
       isDirty,
       activeConflict,
+      recoveredDraft,
+      recoveredDraftCount,
+      recoveredDraftStale,
+      draftLoadError,
       unsavedPrompt,
       searchOpen,
       newNoteOpen,
@@ -1376,6 +1939,10 @@ ${input.body}
       saveActiveNote,
       saveConflictAsCopy,
       acceptExternalConflict,
+      restoreRecoveredDraft,
+      saveRecoveredDraftAsCopy,
+      discardRecoveredDraft,
+      registerRecoveredNote,
       dismissUnsavedPrompt,
       toggleFavorite,
       updatePreferences,
@@ -1409,6 +1976,14 @@ ${input.body}
       acceptExternalConflict,
       activeAgent,
       activeConflict,
+      recoveredDraft,
+      recoveredDraftCount,
+      recoveredDraftStale,
+      draftLoadError,
+      restoreRecoveredDraft,
+      saveRecoveredDraftAsCopy,
+      discardRecoveredDraft,
+      registerRecoveredNote,
       agentInitialTask,
       agentModalOpen,
       applyCameraPreset,

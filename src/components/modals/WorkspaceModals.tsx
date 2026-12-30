@@ -36,6 +36,7 @@ export function WorkspaceModals() {
     simulateExternalEdit,
     dismissUnsavedPrompt,
     saveActiveNote,
+    registerRecoveredNote,
     toastMessage,
   } = useOrbit();
 
@@ -377,33 +378,35 @@ export function WorkspaceModals() {
               {failure}
             </p>
           )}
-          {disk && writable && datasetScale === "demo" && (
+          {disk && datasetScale === "demo" && (
             <div className="space-y-3">
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(async () => {
-                    await disk.createFolder(newFolder);
-                    setCreatedFolders((prev) => [...prev, newFolder]);
-                    setNewFolder("");
-                    setSettingsOpen(false);
-                    showToast("Folder ready. Choose it in New note.");
-                  });
-                }}
-              >
-                <input
-                  aria-label="New folder path"
-                  placeholder="Folder/Subfolder"
-                  required
-                  value={newFolder}
-                  onChange={(e) => setNewFolder(e.target.value)}
-                  className="min-w-0 flex-1 rounded bg-orbit-elevated p-2"
-                />
-                <button disabled={working} className="text-orbit-accent">
-                  Create folder
-                </button>
-              </form>
+              {writable && (
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(async () => {
+                      await disk.createFolder(newFolder);
+                      setCreatedFolders((prev) => [...prev, newFolder]);
+                      setNewFolder("");
+                      setSettingsOpen(false);
+                      showToast("Folder ready. Choose it in New note.");
+                    });
+                  }}
+                >
+                  <input
+                    aria-label="New folder path"
+                    placeholder="Folder/Subfolder"
+                    required
+                    value={newFolder}
+                    onChange={(e) => setNewFolder(e.target.value)}
+                    className="min-w-0 flex-1 rounded bg-orbit-elevated p-2"
+                  />
+                  <button disabled={working} className="text-orbit-accent">
+                    Create folder
+                  </button>
+                </form>
+              )}
               {selectedNote ? (
                 <div className="max-h-40 space-y-2 overflow-auto">
                   <button
@@ -423,18 +426,17 @@ export function WorkspaceModals() {
                   {history?.map((revision) => (
                     <button
                       key={revision}
-                      disabled={working}
-                      className="block rounded bg-orbit-elevated p-2"
+                      disabled={working || !writable}
+                      className="block rounded bg-orbit-elevated p-2 disabled:opacity-60"
                       onClick={() =>
                         void run(async () => {
                           const copy = await disk.recover(
                             selectedNote.id,
                             revision
                           );
+                          registerRecoveredNote(copy);
                           setSettingsOpen(false);
-                          showToast(
-                            `Restored as ${copy.path} · Refreshing map…`
-                          );
+                          showToast(`Restored as ${copy.path}`);
                         })
                       }
                     >
@@ -442,7 +444,7 @@ export function WorkspaceModals() {
                         .slice(0, 23)
                         .replace(/T(\d+)-(\d+)-/, " $1:$2:")}{" "}
                       UTC · {revision.includes("-unsaved-") && "Unsaved · "}
-                      Recover as copy
+                      {writable ? "Recover as copy" : "Read-only"}
                     </button>
                   ))}
                 </div>

@@ -325,11 +325,120 @@ async function test() {
     );
     assert.equal(read(renamedCopy), "kept after rename");
     console.log("PASS large pending edit archived separately on close");
+
+    // Permanent Phase 4.2.2 regression: window.open session isolation, refresh recovery,
+    // stale-draft conflict protection and read-only recovery preservation.
+    const isoFile = path.join(vault, "Projects/WindowIso.md");
+    fs.writeFileSync(isoFile, "# WindowIso\nbase\n");
+    const winA = await context.newPage();
+    await winA.goto(url);
+    await button(winA, "Local vault").waitFor();
+    await open(winA, "WindowIso", "WindowIso");
+    await tab(winA, "Edit");
+    const draftA = "# WindowIso\ndraft from A ខ្មែរ\n";
+    await editor(winA).fill(draftA);
+    const readServerDrafts = () =>
+      fs
+        .readdirSync(state, { recursive: true })
+        .filter((f) => String(f).includes("drafts/") && String(f).endsWith(".md"))
+        .map((f) => read(path.join(state, String(f))));
+    await until(() => readServerDrafts().includes(draftA));
+
+    // Open Window B via window.open(location.href, "_blank") which clones sessionStorage
+    const [winB] = await Promise.all([
+      context.waitForEvent("page"),
+      winA.evaluate(() => {
+        window.open(location.href, "_blank");
+      }),
+    ]);
+    await winB.waitForLoadState("domcontentloaded");
+    await button(winB, "Local vault").waitFor();
+    await open(winB, "WindowIso", "WindowIso");
+    await tab(winB, "Edit");
+    const draftB = "# WindowIso\ndraft from B\n";
+    await editor(winB).fill(draftB);
+    await until(() => {
+      const all = readServerDrafts();
+      return all.includes(draftA) && all.includes(draftB);
+    });
+    const localIsoKeys = await winB.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.endsWith(":Projects/WindowIso.md"))
+    );
+    assert.ok(
+      localIsoKeys.length >= 2,
+      "window.open windows must keep separate localStorage draft keys"
+    );
+
+    // Saving Window B clears only Window B's draft; Window A's draft survives
+    await winB.keyboard.press("Meta+s");
+    await until(() => read(isoFile) === draftB);
+    await until(() => !readServerDrafts().includes(draftB));
+    assert.ok(
+      readServerDrafts().includes(draftA),
+      "Window A server draft must remain after Window B saves"
+    );
+    await winB.close();
+
+    // Reload Window A -> stale-draft protection prevents silent overwrite of Window B's save
+    winA.once("dialog", (d) => d.accept());
+    await winA.reload();
+    await button(winA, "Local vault").waitFor();
+    await open(winA, "WindowIso", "WindowIso");
+    await winA.getByText(/Older unsaved draft from/).waitFor();
+    await button(winA, "Review in conflict mode").click();
+    await winA.getByText(/File changed externally/).waitFor();
+    await wait(3000);
+    assert.equal(
+      read(isoFile),
+      draftB,
+      "Stale draft must never silently overwrite newer disk content"
+    );
+    await button(winA, "Save as copy").click();
+    const isoCopy = path.join(vault, "Projects/WindowIso (Orbit copy).md");
+    await until(() => fs.existsSync(isoCopy));
+    assert.equal(read(isoFile), draftB);
+    assert.equal(read(isoCopy), draftA);
+
+    // Normal refresh recovery: non-stale draft restores cleanly and clears after save
+    await open(winA, "WindowIso", "WindowIso");
+    await tab(winA, "Edit");
+    const refreshDraft = "# WindowIso\nrefresh recovery ខ្មែរ\n";
+    await editor(winA).fill(refreshDraft);
+    await until(() => readServerDrafts().includes(refreshDraft));
+    winA.once("dialog", (d) => d.accept());
+    await winA.reload();
+    await button(winA, "Local vault").waitFor();
+    await open(winA, "WindowIso", "WindowIso");
+    await winA.getByText(/Unsaved draft found from/).waitFor();
+    await button(winA, "Restore draft").click();
+    assert.equal(await editor(winA).inputValue(), refreshDraft);
+    await winA.keyboard.press("Meta+s");
+    await until(() => read(isoFile) === refreshDraft);
+    await until(() => !readServerDrafts().includes(refreshDraft));
+
+    // Leave a draft on WindowIso before Read-only restart to verify Read-only preserves it
+    const roDraft = "# WindowIso\npreserved in read-only\n";
+    await editor(winA).fill(roDraft);
+    await until(() => readServerDrafts().includes(roDraft));
+    winA.once("dialog", (d) => d.accept());
+    await winA.close({ runBeforeUnload: true });
+    console.log(
+      "PASS window.open session isolation, stale-draft conflict and refresh recovery"
+    );
+
     await stop();
     await start(false);
     const restart = await context.newPage();
     await restart.goto(url);
     await button(restart, "Read-only").waitFor();
+    await open(restart, "WindowIso", "WindowIso");
+    await restart.getByText(/Read-only · Draft preserved/).waitFor();
+    assert.equal(
+      await restart.getByRole("button", { name: "Discard draft" }).count(),
+      0
+    );
+    assert.ok(readServerDrafts().includes(roDraft));
+    await button(restart, "Close note panel").click();
     await button(restart, /Today/).click();
     await button(restart, "Remove from Starred").waitFor();
     await tab(restart, "Edit");

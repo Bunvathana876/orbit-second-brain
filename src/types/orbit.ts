@@ -182,6 +182,20 @@ export interface VaultConflict {
   deleted?: boolean;
 }
 
+export interface DurableDraft {
+  id: string;
+  sessionId: string;
+  rawContent: string;
+  baseVersion?: string;
+  savedAt: string;
+  source?: "disk" | "browser";
+}
+
+export interface DraftLookupResult {
+  drafts: DurableDraft[];
+  unreadableCount: number;
+}
+
 export interface SaveNoteInput {
   /** Existing note id if updating, or undefined/desired path if creating */
   id?: string;
@@ -192,6 +206,7 @@ export interface SaveNoteInput {
   expectedUpdatedAt?: string;
   expectedVersion?: string;
   openExisting?: boolean;
+  sessionId?: string;
 }
 
 export interface CreateDraftInput {
@@ -212,7 +227,7 @@ export interface VaultRepository {
   listNotes(): Promise<VaultNote[]>;
   getNote(id: string): Promise<VaultNote | null>;
   saveNote(input: SaveNoteInput): Promise<{
-    note: VaultNote;
+    note: VaultNote | null;
     conflict?: VaultConflict;
   }>;
   createLinkedDraft(input: CreateDraftInput): Promise<VaultNote>;

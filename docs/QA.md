@@ -68,3 +68,12 @@ Used the installed Obsidian 1.15.1 with a fresh profile, separate home, no third
 | 390×844 | [List](screenshots/phase-3/mobile-list.png) · [Reader](screenshots/phase-3/mobile-note.png) · [Editor](screenshots/phase-3/mobile-editor.png) · [Sidebar](screenshots/phase-3/mobile-sidebar.png) · [Galaxy](screenshots/phase-3/mobile-galaxy.png) |
 
 See [known limitations](KNOWN-LIMITATIONS.md) for remaining gaps.
+
+## Phase 4.2, 4.2.1 & 4.2.2 data protection update · 30 December 2026
+
+Phase 4.2–4.2.2 audited all storage, autosave, conflict, recovery, and read-only paths and added per-window in-memory session IDs (`WINDOW_SESSION_ID`, immune to `window.open` and Duplicate Tab `sessionStorage` cloning), per-session raw Markdown draft checkpoints (`<state>/<vaultHash>/drafts/<noteHash>/<sessionId>.md` + `.meta.json` + session-scoped `localStorage` shadow), stale-draft conflict protection, unreadable-draft alerts, strict read-only discard blocking, immediate deleted/mid-save conflict handling, safe copy naming for special Obsidian and long Khmer filenames, queued rapid manual saves, resilient subdirectory scanning, corrupt `settings.json` quarantine, permission preservation, and parent directory `fsync()`.
+
+- `npm test`: **31/31 passed** (22 prior + 6 Phase 4.2 + 3 Phase 4.2.1 suites).
+- `npm run typecheck`, `npm run lint`, `npm run build`, and `npm run benchmark`: **all passed**.
+- `tests/browser.cjs` (now including permanent `window.open` session isolation, stale-draft conflict, refresh recovery, and read-only preservation checks) and the Phase 4.2.1 corrupt-draft browser check: **all passed** (zero console/page errors, approved Phase 3.5 3D modes verified unchanged).
+- Full audit, test results, backup paths (`../orbit-backups/orbit-pre-phase4.2-20261230-152247`, `../orbit-backups/orbit-pre-phase4.2.1-20261230-160345`, `../orbit-backups/orbit-pre-phase4.2.2-20261230-162824`), and fail-fast non-wildcard controlled read-only testing instructions are recorded in [Phase 4.2 Data Protection](PHASE-4.2-DATA-PROTECTION.md).

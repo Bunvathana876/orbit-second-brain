@@ -619,8 +619,11 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
           if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) {
             return;
           }
-          selectStar(null);
-          selectFolder(null);
+          if (selectedNoteId) {
+            selectStar(null);
+          } else if (selectedFolder) {
+            selectFolder(null);
+          }
         }}
       >
         <color attach="background" args={["#03060B"]} />
