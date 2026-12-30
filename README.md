@@ -1,45 +1,68 @@
 # Orbit — Second Brain
 
-Orbit turns Markdown notes into a 3D map. Each star opens a note, folders form constellations, and `[[WikiLinks]]` draw connections between ideas.
+Explore Markdown notes as a 3D map. Each star opens a note, each folder forms a constellation, and WikiLinks connect related ideas.
 
-![Orbit’s Black hole view with six folder constellations around a glowing disc](docs/screenshots/01-black-hole-1440x900.png)
+![Orbit's Black hole view with six demo folders around a glowing disc](docs/screenshots/01-black-hole-1440x900.png)
 
-**Demo storage** · Orbit starts with 22 sample notes in English and Khmer. Edits, starred notes, and preferences stay in this browser’s local storage. Clearing site data removes your changes. Orbit doesn't read or write files in an Obsidian vault.
+**[Start here on a Mac](START-HERE.md)** · [Phase 3 review](docs/FINAL-REVIEW.md) · [Backup and recovery](docs/BACKUP-RECOVERY.md)
 
-## Run locally
+**Use disposable data during testing.** The default disk demo creates 22 English and Khmer notes in `~/.orbit-local/demo/`. Changes survive a restart. A separate vault requires explicit configuration and opens read-only by default. Test against a disposable folder before considering personal data.
 
-This repository currently contains the project overview and screenshots. If you have the Orbit source, run these commands from the folder containing `package.json` using Node.js 24 and npm. No API keys or database setup are required.
+## Start on a Mac
+
+Use Node.js 24 and npm. From the local project folder containing `package.json`, run
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). If that port is busy, use the address printed in the terminal.
+Open [127.0.0.1:3000](http://127.0.0.1:3000). Use the port printed by Next.js if it changes. Stop with Ctrl+C. No database, AI keys, or hosting account is required.
 
-## Explore the demo
+For a production build on the same Mac, stop the development server first, then run `npm run build` and `npm start`. Both server scripts bind to loopback.
 
-1. **Find a project.** Press `Cmd+K` or `Ctrl+K`, search for **NovaChat**, and open the note. Search also matches note text, aliases, folders, and tags.
-2. **Follow a link.** Open `[[WebSockets]]` in the note, then use **Backlinks** to see which other notes mention it.
-3. **Explore the map.** Switch to **Graph**, select a star, and choose **Focus** to highlight its neighbors. **Black hole** groups notes by folder. **Galaxy** offers five layouts under **Customize**.
-4. **Write a daily note.** Choose **Today** to open the editor. Switch to **Split** for a live preview and save with `Cmd+S` or `Ctrl+S`. Choose **Today** again to reopen the same entry.
+## Try the workspace
 
-On a narrow screen or without WebGL, use **List view** to search and open notes.
+1. Search for **NovaChat** and follow `[[WebSockets]]`. Use **Backlinks** to return.
+2. Choose **Today** and write a line containing `[[NovaChat]]`. Press **Cmd+S** and wait for **Unsaved** and **Saving…** to clear. Use one editor per note. The disk demo waits 900 ms before autosave and configured vaults wait 2.6 seconds. The new connection appears in **Graph**.
+3. Use **Black hole** to browse folders, **Galaxy** to explore layouts, and **Focus** to highlight neighbors. Choose **List view** for a searchable table.
+4. Use **New note** for quick capture. Enter a nested path such as `Research/Ideas` or `/` for the vault root. Use the storage button at the bottom of the sidebar for folder creation and version history.
 
 | Graph and Markdown reader | Search in Khmer |
 | --- | --- |
-| ![NovaChat open beside its linked notes](docs/screenshots/04-novachat-reader-drawer.png) | ![Global search returning Khmer journal entries](docs/screenshots/06-global-search-khmer.png) |
+| ![NovaChat beside its linked notes](docs/screenshots/04-novachat-reader-drawer.png) | ![Search results for Khmer journal notes](docs/screenshots/06-global-search-khmer.png) |
+
+These images show Phase 1 demo content. See [Phase 3 screenshots and QA](docs/QA.md) for the current controls.
+
+| Shortcut on Mac | Action |
+| --- | --- |
+| Cmd+K | Search titles, aliases, text, tags and folders |
+| Cmd+Option+N | Capture a new note |
+| Cmd+Shift+D | Open today's journal |
+| Cmd+S | Save now |
+| Cmd+B | Toggle the sidebar |
+
+Ctrl also works as the modifier in place of Cmd. Browsers can reserve shortcuts.
 
 ## Ask an agent
 
-Select paragraphs in **Ask an agent**, review the prompt, and copy it into AGY, Codex, or Claude Code. Paste the response back into Orbit to save it as a linked draft in `AI Lab/Drafts/`. Orbit makes no direct calls to these services.
+Choose Google Antigravity (AGY), OpenAI Codex, or Claude Code. Select excerpts, edit the task and review the complete prompt before copying. No excerpt is preselected. Check selected text for private information yourself. Orbit does not send it to an AI provider.
 
-## Development
+Paste and review a response, then select **Save as linked draft**. Each draft gets a new Markdown file in `AI Lab/Drafts/`, a source link, agent name and timestamp.
 
-Orbit uses Next.js, React, TypeScript, and Tailwind CSS. React Three Fiber renders the map with Three.js.
+## Storage and verification
+
+- [Obsidian setup, backups and recovery](docs/OBSIDIAN-SETUP.md) covers test vaults, write access, and the original browser demo.
+- [Architecture](docs/ARCHITECTURE.md) explains the repository, indexing and local API.
+- [Phase 3 performance](docs/PERFORMANCE.md) covers 100 to 10,000 notes on an M1 Pro. [Earlier results](docs/TEST-RESULTS.md) are retained for comparison.
+- [Engineering handoff](docs/HANDOFF.md) and [Phase 3 review](docs/PHASE-3-REVIEW.md) describe remaining checks.
 
 ```sh
+npm test
 npm run typecheck
+npm run lint
+npm run benchmark
 npm run build
-npm start
 ```
+
+The tests and benchmark generate temporary files. They do not require a configured vault.

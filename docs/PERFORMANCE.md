@@ -1,0 +1,48 @@
+# Phase 3 performance · 30 December 2026
+
+Apple M1 Pro, macOS 26.5.2 (Darwin 25.5.0), Node 24.19.0, Next.js 15.5.31. All data came from synthetic Markdown in temporary directories. Results describe this Mac and workload.
+
+## Files and index
+
+Run `npm run benchmark`. Each size starts a fresh repository in the same Node process. Files have just been written, so the OS file cache is warm. Scan includes reading, decoding and hashing. The unchanged poll still walks the folders. Index timing includes Markdown parsing, link resolution, search fields and graph construction. The search test cycles through seven terms, skips seven warm-ups and measures 105 queries returning at most 25 matches. Milliseconds throughout. The tables show the final run.
+
+| Notes | Links | First scan | Index | Unchanged poll | Median search | Search p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 194 | 7.42 | 18.82 | 1.38 | 0.04 | 0.06 |
+| 1,000 | 1,994 | 36.08 | 23.14 | 6.86 | 0.21 | 0.35 |
+| 5,000 | 9,994 | 175.04 | 119.34 | 28.83 | 1.33 | 2.12 |
+| 10,000 | 19,994 | 343.43 | 213.39 | 58.99 | 3.73 | 5.05 |
+
+| Notes | Black hole ms | Galaxy ms | Graph ms | Node heap MiB | Node RSS MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.53 | 0.30 | 7.89 | 10.0 | 101.8 |
+| 1,000 | 0.71 | 0.59 | 27.51 | 15.4 | 137.6 |
+| 5,000 | 2.73 | 2.04 | 100.98 | 39.2 | 264.7 |
+| 10,000 | 5.30 | 5.55 | 233.93 | 68.8 | 307.3 |
+
+A prior 10,000-note run measured 359.87 ms for the scan, 230.78 ms for indexing, 6.32 ms search p95 and 170.64 ms for Graph. Treat the spread as run-to-run variability.
+
+Layout is one CPU computation per mode. Memory was sampled after forced garbage collection. These figures exclude browser rendering and HTTP transfer. Structural changes can block the main thread during Graph layout. Ordinary prose changes reuse layout inputs. Large vaults still pay for a full snapshot on changes. The list now mounts 100 rows at a time and searches all visible notes.
+
+## Browser rendering
+
+Production Next.js with headless Chrome 159.0.8154.113, ANGLE Metal on the M1 Pro. Viewport 1440×900 CSS pixels with device scale 2. Orbit caps canvas DPR at 1.75. One fresh process per size, a real read-only test folder and six synthetic folders. Drag and wheel at mode changes, then allow 1.3 seconds for motion before measuring about 3.7 seconds. Values below count WebGL clear calls per second as a frame proxy. Browser animation callbacks yielded the same rates. These measurements exclude initial loading, layout delays and transition stalls. They do not measure frames presented on a physical display.
+
+| Notes | Black hole | Galaxy | Graph | JS heap after Graph MiB | List draw calls in 1.5 s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 59.9 | 60.0 | 59.9 | 10.35 | 0 |
+| 1,000 | 59.9 | 60.0 | 59.9 | 14.19 | 0 |
+| 5,000 | 59.9 | 60.0 | 59.9 | 31.69 | 0 |
+| 10,000 | 59.9 | 60.0 | 59.9 | 53.37 | 0 |
+
+The original 22-note demo issued 1,198 WebGL draws in 1.5 seconds behind List view. The revised build issued zero. The original demo's live buffer counter rose from 61 to 86 over six mode changes. After cleanup, the repeated Black hole samples at switches 6, 9 and 12 were all 69. The first visits to new modes still allocate resources.
+
+## Sustained run
+
+[61 measurements](phase-3-samples.csv) over **631 seconds**, 5,000 real test files, 60 switches cycling through all three modes. This run used the initial Phase 3 rendering fixes. The later camera framing, pause damping and small-vault unresolved lines were checked in shorter passes. Other QA processes ran concurrently.
+
+- Each sample followed a short drag and zoom, a 1.3 s settling interval and an approximately 8.7 s measurement window. The `fps` column counts animation callbacks. It ranged from 59.9 to 60.0. Draw counts confirm WebGL activity. No lost context or page error was observed.
+- Instrumented WebGL2 creations minus deletions stayed at **69 buffers and 5 textures**. The separate list check recorded zero draws. JavaScript heap after forced collection grew from 28.26 to 30.67 MiB, peaking at 30.69. From switch 6 to 60 it grew by 0.77 MiB. DOM node counts settled around 1,074–1,076. This bounds observed growth for this test. It cannot exclude a slower leak.
+- Chrome’s GPU process resident memory ranged from 110 to 138 MiB and ended at 112. Cumulative GPU-process CPU time increased by 111.47 seconds between the first and last readings. This is process CPU time. Hardware GPU utilization, dedicated GPU allocations, energy use, frame-time percentiles and thermal throttling were not measured.
+
+The CSV records sample number, mode, elapsed seconds, resource counts, draw calls, animation callbacks per second, collected JS heap in MiB, DOM nodes, GPU-process RSS in MiB and cumulative GPU-process CPU seconds. The automated benchmark covers the first two tables. Browser figures came from a separate Playwright measurement harness.

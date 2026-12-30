@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html,
+body {
+  height: 100%;
+  background-color: #06070c;
+  color: #f5f4fa;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Modern Web Guidance: accessible visually-hidden utility with focus opt-out for skip link */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus-visible {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  border-radius: 0.5rem;
+  background-color: #ffca9e;
+  color: #06070c;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Modern Web Guidance: contain modal dialog scroll chaining without shifting root layout */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* High-contrast accessible keyboard focus ring */
+:where(a:any-link, button, select, summary):focus-visible {
+  outline: 2px solid #ffca9e;
+  outline-offset: 2px;
+}
+
+/* Quiet dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 244, 250, 0.16) transparent;
+}
+
+/* The sidebar and editor can leave a phone-sized map on a desktop. */
+@container (width < 840px) {
+  .orbit-map-hint { display: none; }
+}
+@container (width < 660px) {
+  .orbit-hud-text { display: none; }
+}
+@container (width < 480px) {
+  .orbit-mode-text { display: none; }
+}

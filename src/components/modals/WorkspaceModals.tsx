@@ -1,0 +1,591 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  FilePlus2,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  X,
+} from "lucide-react";
+import { useOrbit, useUnsavedWarning } from "@/context/OrbitContext";
+import { folderColor, TOP_FOLDERS } from "@/lib/markdown/parser";
+import { defaultRepository } from "@/lib/vault/http";
+import { TopFolder } from "@/types/orbit";
+
+export function WorkspaceModals() {
+  const {
+    storageLabel,
+    index,
+    writable,
+    datasetScale,
+    showToast,
+    newNoteOpen,
+    newNotePrefillTitle,
+    newNotePrefillFolder,
+    settingsOpen,
+    unsavedPrompt,
+    busy,
+    discardAndContinue,
+    selectedNote,
+    closeNewNoteModal,
+    createNewNote,
+    setSettingsOpen,
+    resetDemoVault,
+    simulateExternalEdit,
+    dismissUnsavedPrompt,
+    saveActiveNote,
+    toastMessage,
+  } = useOrbit();
+
+  const disk =
+    defaultRepository.kind === "filesystem" ? defaultRepository : null;
+  const [failure, setFailure] = useState("");
+  const [history, setHistory] = useState<string[] | null>(null);
+  const [working, setWorking] = useState(false);
+  const [newFolder, setNewFolder] = useState("");
+  const [createdFolders, setCreatedFolders] = useState<string[]>([]);
+
+  useEffect(() => {
+    setFailure("");
+    setHistory(null);
+  }, [newNoteOpen, settingsOpen, selectedNote?.id]);
+
+  async function run(action: () => Promise<void>) {
+    if (working) return;
+    setWorking(true);
+    setFailure("");
+    try {
+      await action();
+    } catch (error) {
+      setFailure(
+        error instanceof Error ? error.message : "Vault operation failed."
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  // --- New Note Modal ---
+  const newNoteDialogRef = useRef<HTMLDialogElement>(null);
+  const [title, setTitle] = useState("");
+  const [folder, setFolder] = useState<TopFolder>("Projects");
+  const [tagsInput, setTagsInput] = useState("");
+  const [bodyInput, setBodyInput] = useState("");
+
+  const hasCapture =
+    newNoteOpen &&
+    (title !== newNotePrefillTitle || !!tagsInput || !!bodyInput);
+  const canCancel = () =>
+    !working && (!hasCapture || window.confirm("Discard this new note?"));
+  useUnsavedWarning(hasCapture);
+
+  useEffect(() => {
+    if (newNoteOpen) {
+      setTitle(newNotePrefillTitle);
+      setFolder(newNotePrefillFolder);
+      setTagsInput("");
+      setBodyInput("");
+      if (newNoteDialogRef.current && !newNoteDialogRef.current.open) {
+        newNoteDialogRef.current.showModal();
+      }
+    } else if (newNoteDialogRef.current?.open) {
+      newNoteDialogRef.current.close();
+    }
+  }, [newNoteOpen, newNotePrefillFolder, newNotePrefillTitle]);
+
+  useEffect(() => {
+    const d = newNoteDialogRef.current;
+    if (!d) return;
+    const onClose = () => {
+      if (!d.open) closeNewNoteModal();
+    };
+    d.addEventListener("close", onClose);
+    return () => d.removeEventListener("close", onClose);
+  }, [closeNewNoteModal]);
+
+  // --- Settings Modal ---
+  const settingsDialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = settingsDialogRef.current;
+    if (!d) return;
+    if (settingsOpen) {
+      if (!d.open) d.showModal();
+    } else if (d.open) {
+      d.close();
+    }
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    const d = settingsDialogRef.current;
+    if (!d) return;
+    const onClose = () => {
+      if (!d.open) setSettingsOpen(false);
+    };
+    d.addEventListener("close", onClose);
+    return () => d.removeEventListener("close", onClose);
+  }, [setSettingsOpen]);
+
+  // --- Unsaved Changes Modal ---
+  const unsavedDialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = unsavedDialogRef.current;
+    if (!d) return;
+    if (unsavedPrompt) {
+      if (!d.open) d.showModal();
+    } else if (d.open) {
+      d.close();
+    }
+  }, [unsavedPrompt]);
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    await run(async () => {
+      await createNewNote({
+        title: title.trim(),
+        folder,
+        tags: tagsInput
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        body: bodyInput,
+      });
+    });
+  };
+
+  return (
+    <>
+      {/* 1. CREATE NEW NOTE DIALOG */}
+      <dialog
+        ref={newNoteDialogRef}
+        onCancel={(e) => {
+          if (!canCancel()) e.preventDefault();
+        }}
+        aria-labelledby="orbit-new-note-title"
+        className="m-auto w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+      >
+        {failure && (
+          <p role="alert" className="text-sm text-orbit-resources">
+            {failure}
+          </p>
+        )}
+        <form
+          onSubmit={(e) => void handleCreateSubmit(e)}
+          className="p-5 space-y-4"
+        >
+          <fieldset disabled={working} className="min-w-0 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+              <h1
+                id="orbit-new-note-title"
+                className="flex items-center gap-2 text-[15.5px] font-medium text-orbit-ivory"
+              >
+                <FilePlus2
+                  className="h-4 w-4 text-orbit-accent"
+                  strokeWidth={1.6}
+                />
+                Create new note star
+              </h1>
+              <button
+                type="button"
+                disabled={working}
+                onClick={() => {
+                  if (canCancel()) closeNewNoteModal();
+                }}
+                aria-label="Close new note dialog"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+              >
+                <X className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-note-title-input"
+                className="mb-1 block text-[12px] text-orbit-secondary"
+              >
+                Note title (English or Khmer UTF-8)
+              </label>
+              <input
+                id="new-note-title-input"
+                type="text"
+                required
+                autoFocus
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Distributed Locking"
+                className="h-9 w-full rounded-lg bg-orbit-elevated px-3 text-[13.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="new-note-folder-select"
+                  className="mb-1 block text-[12px] text-orbit-secondary"
+                >
+                  Folder or new nested path
+                </label>
+                <div className="relative flex items-center">
+                  <span
+                    className="pointer-events-none absolute left-3 h-2 w-2 rounded-full"
+                    style={{ backgroundColor: folderColor(folder) }}
+                  />
+                  <input
+                    list="folder-options"
+                    placeholder="Folder/Subfolder or /"
+                    required
+                    id="new-note-folder-select"
+                    value={folder}
+                    onChange={(e) => setFolder(e.target.value as TopFolder)}
+                    className="h-9 w-full rounded-lg bg-orbit-elevated pl-7 pr-3 text-[13px] text-orbit-ivory ring-1 ring-white/[0.09] focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+                  />
+                  <datalist id="folder-options">
+                    {[
+                      ...new Set([
+                        "/",
+                        ...Object.keys(index.folderCounts),
+                        ...createdFolders,
+                        ...TOP_FOLDERS,
+                      ]),
+                    ].map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-note-tags-input"
+                  className="mb-1 block text-[12px] text-orbit-secondary"
+                >
+                  Tags (comma separated)
+                </label>
+                <input
+                  id="new-note-tags-input"
+                  type="text"
+                  value={tagsInput}
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  placeholder="realtime, architecture"
+                  className="h-9 w-full rounded-lg bg-orbit-elevated px-3 font-mono text-[12.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-note-body-textarea"
+                className="mb-1 block text-[12px] text-orbit-secondary"
+              >
+                Initial Markdown & [[WikiLinks]]
+              </label>
+              <textarea
+                id="new-note-body-textarea"
+                rows={5}
+                value={bodyInput}
+                onChange={(e) => setBodyInput(e.target.value)}
+                placeholder="Connect ideas immediately using [[NovaChat]] or [[PostgreSQL]]..."
+                className="w-full rounded-xl bg-orbit-elevated p-3 font-mono text-[12.5px] leading-relaxed text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={working}
+                onClick={() => {
+                  if (canCancel()) closeNewNoteModal();
+                }}
+                className="h-8 rounded-lg px-3 text-[13px] text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={working}
+                className="h-8 rounded-lg bg-orbit-accent px-4 text-[13px] font-medium text-orbit-void hover:bg-orbit-ivory active:scale-95"
+              >
+                Create note
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      </dialog>
+
+      {/* 2. VAULT SETTINGS & DEMO CONTROLS DIALOG */}
+      <dialog
+        ref={settingsDialogRef}
+        aria-labelledby="orbit-vault-settings-title"
+        className="m-auto w-[500px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-5 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+      >
+        <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+          <h1
+            id="orbit-vault-settings-title"
+            className="flex items-center gap-2 text-[15.5px] font-medium text-orbit-ivory"
+          >
+            <Shield
+              className="h-4 w-4 text-orbit-university"
+              strokeWidth={1.6}
+            />
+            Vault settings & safety
+          </h1>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(false)}
+            aria-label="Close vault settings"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+          >
+            <X className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-4 text-[13px]">
+          <div className="rounded-xl bg-orbit-elevated/70 p-3.5 ring-1 ring-white/[0.07]">
+            <div className="font-medium text-orbit-ivory">
+              Active storage · {storageLabel}
+            </div>
+            <p className="mt-1 leading-relaxed text-orbit-secondary">
+              {disk
+                ? "Markdown files on this Mac. Orbit checks for external changes every 3.5 seconds while visible."
+                : "This browser demo saves changes in local storage."}
+              {disk &&
+                writable &&
+                " Edits autosave. Recovery creates a separate file."}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-orbit-elevated/45 p-3.5 ring-1 ring-white/[0.06] space-y-2">
+            <div className="text-[12px] font-medium text-orbit-secondary">
+              Keyboard shortcuts
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 font-mono text-[11.5px] text-orbit-muted">
+              <span>⌘K — Global search</span>
+              <span>⌥⌘N — New note</span>
+              <span>⇧⌘D — Open Today note</span>
+              <span>⌘B — Toggle sidebar</span>
+              <span>⌘S — Save open note</span>
+              <span>Esc — Dismiss modal</span>
+            </div>
+          </div>
+
+          {failure && (
+            <p role="alert" className="text-orbit-resources">
+              {failure}
+            </p>
+          )}
+          {disk && writable && datasetScale === "demo" && (
+            <div className="space-y-3">
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void run(async () => {
+                    await disk.createFolder(newFolder);
+                    setCreatedFolders((prev) => [...prev, newFolder]);
+                    setNewFolder("");
+                    setSettingsOpen(false);
+                    showToast("Folder ready. Choose it in New note.");
+                  });
+                }}
+              >
+                <input
+                  aria-label="New folder path"
+                  placeholder="Folder/Subfolder"
+                  required
+                  value={newFolder}
+                  onChange={(e) => setNewFolder(e.target.value)}
+                  className="min-w-0 flex-1 rounded bg-orbit-elevated p-2"
+                />
+                <button disabled={working} className="text-orbit-accent">
+                  Create folder
+                </button>
+              </form>
+              {selectedNote ? (
+                <div className="max-h-40 space-y-2 overflow-auto">
+                  <button
+                    disabled={working}
+                    className="text-orbit-accent"
+                    onClick={() =>
+                      void run(async () =>
+                        setHistory(await disk.history(selectedNote.id))
+                      )
+                    }
+                  >
+                    Version history · {selectedNote.title}
+                  </button>
+                  {history?.length === 0 && (
+                    <p>No previous versions saved by Orbit.</p>
+                  )}
+                  {history?.map((revision) => (
+                    <button
+                      key={revision}
+                      disabled={working}
+                      className="block rounded bg-orbit-elevated p-2"
+                      onClick={() =>
+                        void run(async () => {
+                          const copy = await disk.recover(
+                            selectedNote.id,
+                            revision
+                          );
+                          setSettingsOpen(false);
+                          showToast(
+                            `Restored as ${copy.path} · Refreshing map…`
+                          );
+                        })
+                      }
+                    >
+                      {revision
+                        .slice(0, 23)
+                        .replace(/T(\d+)-(\d+)-/, " $1:$2:")}{" "}
+                      UTC · {revision.includes("-unsaved-") && "Unsaved · "}
+                      Recover as copy
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p>Select a note to view its version history.</p>
+              )}
+            </div>
+          )}
+          {!disk && (
+            <div className="space-y-2 border-t border-white/[0.07] pt-3">
+              <div className="text-[12px] font-medium text-orbit-secondary">
+                Verification & recovery utilities
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void run(async () => {
+                      await simulateExternalEdit();
+                      setSettingsOpen(false);
+                    })
+                  }
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-orbit-elevated px-3 text-[12.5px] text-orbit-text ring-1 ring-white/[0.09] hover:bg-orbit-hover"
+                >
+                  <RefreshCw
+                    className="h-3.5 w-3.5 text-orbit-development"
+                    strokeWidth={1.5}
+                  />
+                  Simulate external Obsidian edit
+                  {selectedNote ? ` (${selectedNote.title})` : ""}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    void run(async () => {
+                      if (
+                        !window.confirm(
+                          "Replace all browser demo edits with the original sample notes?"
+                        )
+                      )
+                        return;
+                      await resetDemoVault();
+                      setSettingsOpen(false);
+                    })
+                  }
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-orbit-resources/15 px-3 text-[12.5px] text-orbit-resources ring-1 ring-orbit-resources/35 hover:bg-orbit-resources/25"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  Reset Demo Vault
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </dialog>
+
+      {/* 3. UNSAVED CHANGES GUARD DIALOG */}
+      <dialog
+        ref={unsavedDialogRef}
+        aria-labelledby="orbit-unsaved-title"
+        aria-describedby="orbit-unsaved-desc"
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!busy) dismissUnsavedPrompt();
+        }}
+        className="m-auto w-[420px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-5 text-orbit-text ring-1 ring-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.85)] backdrop:bg-black/65"
+      >
+        <div className="flex items-start gap-3">
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-orbit-accent"
+            strokeWidth={1.6}
+          />
+          <div>
+            <h1
+              id="orbit-unsaved-title"
+              className="text-[15px] font-medium text-orbit-ivory"
+            >
+              Unsaved Markdown changes
+            </h1>
+            <p
+              id="orbit-unsaved-desc"
+              className="mt-1 text-[13px] leading-relaxed text-orbit-secondary"
+            >
+              You have unsaved edits in{" "}
+              <strong className="font-medium text-orbit-ivory">
+                {selectedNote?.title}
+              </strong>
+              . Save before you{" "}
+              {unsavedPrompt?.pendingActionLabel ?? "continue"}?
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={discardAndContinue}
+            className="min-h-8 whitespace-nowrap rounded-lg px-3 py-1.5 text-[12.5px] text-orbit-resources hover:bg-orbit-resources/15"
+          >
+            Discard edits
+          </button>
+          <button
+            type="button"
+            autoFocus
+            disabled={busy}
+            onClick={dismissUnsavedPrompt}
+            className="min-h-8 whitespace-nowrap rounded-lg bg-orbit-elevated px-3 py-1.5 text-[12.5px] text-orbit-ivory ring-1 ring-white/[0.1] hover:bg-orbit-hover"
+          >
+            Keep editing
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              const ok = await saveActiveNote();
+              if (ok) {
+                unsavedPrompt?.proceed();
+              } else {
+                dismissUnsavedPrompt();
+              }
+            }}
+            className="min-h-8 whitespace-nowrap rounded-lg bg-orbit-accent px-3.5 py-1.5 text-[12.5px] font-medium text-orbit-void hover:bg-orbit-ivory"
+          >
+            Save & continue
+          </button>
+        </div>
+      </dialog>
+
+      {/* CENTRAL POLITE LIVE REGION & TOAST */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="pointer-events-none fixed bottom-14 right-4 z-50"
+      >
+        {toastMessage && (
+          <div className="rounded-xl bg-orbit-elevated/95 px-3.5 py-2 text-[12.5px] text-orbit-ivory ring-1 ring-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            {toastMessage}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

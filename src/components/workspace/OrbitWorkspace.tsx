@@ -1,0 +1,95 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { useOrbit } from "@/context/OrbitContext";
+import { Sidebar } from "@/components/workspace/Sidebar";
+import { MapHud } from "@/components/workspace/MapHud";
+import { CustomizePanel } from "@/components/workspace/CustomizePanel";
+import { ListViewFallback } from "@/components/workspace/ListViewFallback";
+import { NoteDrawer } from "@/components/editor/NoteDrawer";
+import { GlobalSearchModal } from "@/components/workspace/GlobalSearchModal";
+import { AgentHandoffModal } from "@/components/modals/AgentHandoffModal";
+import { WorkspaceModals } from "@/components/modals/WorkspaceModals";
+
+const UniverseCanvas = dynamic(
+  () =>
+    import("@/components/three/UniverseCanvas").then(
+      (mod) => mod.UniverseCanvas
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-orbit-void font-mono text-[12px] text-orbit-muted">
+        Initializing cosmic canvas...
+      </div>
+    ),
+  }
+);
+
+export function OrbitWorkspace() {
+  const { preferences, selectedNote, webgl, drawerOpen } = useOrbit();
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const viewport = window.matchMedia("(max-width: 1023px)");
+    const sync = () => setNarrow(viewport.matches);
+    sync();
+    viewport.addEventListener("change", sync);
+    return () => viewport.removeEventListener("change", sync);
+  }, []);
+  const covered = drawerOpen && (narrow || preferences.fullWidthReader);
+
+
+  // Keep browser document title informative as active view or note changes
+  useEffect(() => {
+    const modeTitle =
+      preferences.mapMode === "black-hole"
+        ? "Black hole"
+        : preferences.mapMode === "galaxy"
+          ? "Galaxy"
+          : "Graph";
+    document.title = selectedNote
+      ? `${selectedNote.title} · ${modeTitle} | Orbit`
+      : `${modeTitle} | Orbit`;
+  }, [preferences.mapMode, selectedNote]);
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-orbit-void text-orbit-text">
+      <Sidebar inert={covered} />
+
+      {/* Main Cosmic Canvas + Floating HUD */}
+      <main
+        id="orbit-main"
+        inert={covered}
+        tabIndex={-1}
+        className="relative [container-type:inline-size] flex-1 min-w-0 h-full overflow-hidden focus:outline-none"
+      >
+        <h1 className="visually-hidden">
+          Orbit Second Brain — {preferences.mapMode} workspace
+        </h1>
+
+        <MapHud />
+        <CustomizePanel />
+
+        {/* Keep UniverseCanvas mounted when toggling NoteDrawer so camera & selected star are preserved */}
+        <div
+          className={
+            preferences.listViewFallback ? "hidden" : "h-full w-full"
+          }
+        >
+          {webgl && <UniverseCanvas covered={covered} />}
+        </div>
+
+        {preferences.listViewFallback && <ListViewFallback />}
+      </main>
+
+      {/* Right Reading & Markdown Editing Drawer */}
+      <NoteDrawer />
+
+      {/* Native <dialog> Modals */}
+      <GlobalSearchModal />
+      <AgentHandoffModal />
+      <WorkspaceModals />
+    </div>
+  );
+}

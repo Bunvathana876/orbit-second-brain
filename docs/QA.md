@@ -1,0 +1,70 @@
+# Phase 3 QA · 30 December 2026
+
+## Environment and repeatable checks
+
+This review started from the existing uncommitted workspace. A separate pre-change copy passed its 11 tests and production build. All tests used synthetic data in new locations outside Git. No personal vault, provider key, cloud service, deployment or push was involved.
+
+Test machine and software are listed in [Performance](PERFORMANCE.md). Use Node 24, npm and installed Chrome. Stop any development server first. The browser test expects a production build with the standard filesystem adapter. It starts its own loopback server on 39119, explicitly supplies temporary vault and state directories, restarts read-only, and removes its own test data. Playwright can be installed in a disposable folder without changing the project.
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run lint
+npm run build
+npm run benchmark
+tools="$(mktemp -d)"
+npm install --prefix "$tools" --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
+NODE_PATH="$tools/node_modules" node tests/browser.cjs
+```
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| [Node regression suite](../tests/vault.test.mjs) | Pass | 18 tests, zero failures or skips. Includes disk faults, process termination before rename, path changes, UTF-8, code fences and a simulated browser storage quota failure. |
+| TypeScript, ESLint and production build | Pass | No type errors or lint warnings. Next warns about deprecated `next lint`. Node emits a module-format detection warning for direct TypeScript imports. |
+| Production and dev listeners | Pass | Observed `127.0.0.1`. Dev restored four notes read-only. Foreign Origin returned 403, wrong vault 409, traversal and a forbidden save 400. |
+| [Chrome end-to-end test](../tests/browser.cjs) | Pass | Real file checks, simulated clipboard success and failure, blocked off-origin requests, zero unexpected page errors. |
+| [Benchmark](../tests/benchmark.mjs) | Pass | All four sizes and all layouts. See [measurements](PERFORMANCE.md). |
+
+## Acceptance checks
+
+| Area | Result | Verified behavior and limits |
+| --- | --- | --- |
+| Launch and selection | Pass | 22-note disk demo. Six visible folders in Black hole and Galaxy. A click at the NovaChat star opened its matching preview. |
+| Editing and graph | Pass | Created Today, typed English and Khmer, captured a nested NovaChat project, resolved a previously missing heading link with display alias, checked one graph edge, followed the backlink and returned. Duplicate filenames and ambiguous titles covered by Node tests. |
+| Search and favorites | Pass | Searched Khmer, title and tag, tested folder filtering in Node, arrow wrapping and Return in Chrome. Favorite persisted across restart. |
+| Markdown preservation | Pass for tested cases | BOM, CRLF and mixed endings, custom YAML, aliases with commas, empty and extended code fences, nested folders and Khmer. HTML stayed inert. A 70,006-character manual save survived reload. |
+| Restart | Pass | Stopped and restarted the production process on the same disposable folder. Daily content, three linked drafts, graph mode and star remained. The second run enforced read-only editing. |
+| External edits | Pass for disk changes | A clean editor refreshed on poll. Two-tab stale writes, editing while an earlier response was held back, undo, navigation during a save, and renaming during typing retained the expected texts. |
+| Concurrent unsaved native buffers | Fail on original build, mitigated | Native test below. No disk protocol can see another editor’s pending keystrokes. |
+| Closing and recovery | Pass for tested Chrome exits | Original discard then Cancel persisted discarded text. Original immediate reload lost the final edit. Retests confirmed discard, the close warning, an Unsaved revision, and recovery into a separate file. See size tests below. |
+| File boundaries and interrupted writes | Pass for tested cases | Rejected traversal, symlinks, hard links, hidden targets, old vault keys and a directory replaced at the same path. Simulated ENOSPC at rename, SIGKILL before rename, post-rename interference and restored backup tested. |
+| Manual handoff | Pass locally | AGY, Codex and Claude Code. Each started with unchecked excerpts. Edited the task, selected one block, excluded another, compared exact preview with clipboard stub, saved three attributed drafts. Repeated same-agent filenames tested in Node. No provider was contacted. |
+| Offline and privacy | Pass for blocked browser requests | The browser test intercepted page requests and allowed only Orbit's loopback origin. No automatic external requests observed. Physically disconnected network and real clipboard permissions unverified. |
+| Accessibility | Pass for tested interactions | Keyboard search, navigation, capture, Today, sidebar and save. No-WebGL list via browser stub. Pause and reduced motion settled without visible pixel changes in the sampled scene. Screen reader and physical mobile testing remain open. |
+| Performance | Pass for measured target | All four sizes exceeded the plan’s 30 fps goal during settled sampling. Initial Graph layout can still stall. See [timings and scope](PERFORMANCE.md). |
+
+## Native Obsidian
+
+Used the installed Obsidian 1.15.1 with a fresh profile, separate home, no third-party plugins and a disposable vault. macOS sandbox rules denied reads and writes under the normal home and blocked outbound IP connections. The first launch failed because nested Electron sandbox initialization was incompatible with the outer sandbox. The isolated test used the outer macOS sandbox with Electron’s internal sandbox disabled. No normal Obsidian profile was opened. Do not reuse this test launch configuration for personal work.
+
+1. Opened a synthetic Practice note in both apps. A native English and Khmer edit appeared in Orbit. An Orbit edit appeared in the native editor. Creating Today added the Journal folder in Obsidian.
+2. Started editing in both apps before the native write. At 900 ms Orbit published first. Obsidian’s pending text disappeared from its editor and was absent from both disk and history. An isolated repeat measured about 2,010 ms before the native edit appeared on disk.
+3. With the native change committed, **Save as copy** kept both texts and the copy opened in Obsidian. After changing configured-vault autosave to 2,600 ms, repeated nearly simultaneous edits produced a conflict and two verified files. This single sequence does not establish safe concurrent editing.
+4. Stopped both apps. Copied notes and state with `ditto`, restored to another folder, compared both trees with `diff -qr` and opened the four restored notes via the read-only dev API.
+
+## Exit and visual checks
+
+- In Chrome, accepting closure after typing saved a small history snapshot. A 70,000-character test initially exceeded the exit queue. After moving large requests to the close warning, three 70,000-character trials and one 1,000,000-character trial retained exact recovery text. These were ordinary browser closes with the server running. Hard termination and browser queue limits still matter.
+- Sampled the 35-second local reference video at intervals and compared the warm disc, dark field, folder layout, focused stars and reader. Retained the existing shaders and design. The original 1280×800 reader left 496 px for 521 px of controls. The updated reader had no measured footer overflow.
+- Inspected all five Galaxy presets. Compared renders 500 ms apart with a per-channel threshold of three. Ordinary motion changed 137,207 channels in one sample. Paused and reduced-motion samples changed zero after settling. Checked projected label bounds at the captured angles. No intersecting visible label pairs were detected there. This does not cover every camera pose.
+
+## Demo screenshots
+
+| Viewport | Evidence |
+| --- | --- |
+| 1440×900 | [Black hole](screenshots/phase-3/black-hole.png) · [Galaxy](screenshots/phase-3/galaxy.png) · [Graph](screenshots/phase-3/graph.png) · [Selected star](screenshots/phase-3/preview.png) |
+| 1280×800 | [Reader](screenshots/phase-3/reader.png) · [Agent dialog](screenshots/phase-3/handoff.png) · [Khmer search](screenshots/phase-3/search.png) · [No WebGL](screenshots/phase-3/no-gl.png) |
+| 390×844 | [List](screenshots/phase-3/mobile-list.png) · [Reader](screenshots/phase-3/mobile-note.png) · [Editor](screenshots/phase-3/mobile-editor.png) · [Sidebar](screenshots/phase-3/mobile-sidebar.png) · [Galaxy](screenshots/phase-3/mobile-galaxy.png) |
+
+See [known limitations](KNOWN-LIMITATIONS.md) for remaining gaps.
