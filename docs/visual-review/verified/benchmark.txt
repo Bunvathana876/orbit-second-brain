@@ -1,0 +1,49 @@
+Apple M1 Pro 25.5.0 v24.19.0
+{
+  count: 100,
+  links: 194,
+  readMs: 6.1,
+  indexMs: 19.8,
+  pollMs: 1.44,
+  searchMedianMs: 0.04,
+  searchP95Ms: 0.07,
+  heapMiB: 10,
+  rssMiB: 103.5,
+  layouts: { 'black-hole': 0.88, galaxy: 0.49, graph: 8.64 }
+}
+{
+  count: 1000,
+  links: 1994,
+  readMs: 37.21,
+  indexMs: 23.91,
+  pollMs: 7.09,
+  searchMedianMs: 0.23,
+  searchP95Ms: 0.38,
+  heapMiB: 15.5,
+  rssMiB: 139.3,
+  layouts: { 'black-hole': 1.1, galaxy: 1.08, graph: 19.56 }
+}
+{
+  count: 5000,
+  links: 9994,
+  readMs: 179.03,
+  indexMs: 125.18,
+  pollMs: 32.2,
+  searchMedianMs: 1.49,
+  searchP95Ms: 2.65,
+  heapMiB: 39.3,
+  rssMiB: 267.7,
+  layouts: { 'black-hole': 4.98, galaxy: 5.16, graph: 30.29 }
+}
+{
+  count: 10000,
+  links: 19994,
+  readMs: 358.35,
+  indexMs: 213.51,
+  pollMs: 56.78,
+  searchMedianMs: 4.15,
+  searchP95Ms: 7.26,
+  heapMiB: 68.9,
+  rssMiB: 307,
+  layouts: { 'black-hole': 6.83, galaxy: 7.29, graph: 41.04 }
+}

@@ -1,39 +1,52 @@
 "use client";
 
 import React from "react";
-import { Cpu, RotateCcw, X } from "lucide-react";
+import { Camera, Cpu, EyeOff, RotateCcw, X } from "lucide-react";
 import { FrameRate, useOrbit } from "@/context/OrbitContext";
 import { folderColor } from "@/lib/markdown/parser";
 import { DEFAULT_PREFERENCES } from "@/lib/vault/repository";
-import { DatasetScale, GalaxyPreset, TopFolder } from "@/types/orbit";
+import {
+  DatasetScale,
+  GalaxyPreset,
+  SceneCameraPreset,
+  TopFolder,
+} from "@/types/orbit";
 
-const PRESETS: { id: GalaxyPreset; title: string; subtitle: string }[] = [
-  {
-    id: "galaxy",
-    title: "Galaxy",
-    subtitle: "Dense halo · colored clusters",
-  },
-  {
-    id: "spiral",
-    title: "Spiral",
-    subtitle: "Clusters coil into arms",
-  },
-  {
-    id: "orbits",
-    title: "Orbits",
-    subtitle: "Hubs at core · outer rings",
-  },
-  {
-    id: "deep-field",
-    title: "Deep field",
-    subtitle: "Wide space · deep black",
-  },
-  {
-    id: "minimal",
-    title: "Minimal",
-    subtitle: "Restrained glow · crisp stars",
-  },
+const CAMERA_PRESETS: { id: SceneCameraPreset; label: string }[] = [
+  { id: "tilted", label: "Tilted" },
+  { id: "edge-on", label: "Edge-on" },
+  { id: "overhead", label: "Overhead" },
+  { id: "close", label: "Close" },
 ];
+
+const GALAXY_PRESETS: { id: GalaxyPreset; title: string; subtitle: string }[] =
+  [
+    {
+      id: "galaxy",
+      title: "Milky Way",
+      subtitle: "Barred spiral · dust lanes",
+    },
+    {
+      id: "spiral",
+      title: "Grand spiral",
+      subtitle: "Tightly wound arms",
+    },
+    {
+      id: "orbits",
+      title: "Orbits",
+      subtitle: "Hubs at core · outer shells",
+    },
+    {
+      id: "deep-field",
+      title: "Deep field",
+      subtitle: "Wide expanse · deep black",
+    },
+    {
+      id: "minimal",
+      title: "Minimal",
+      subtitle: "Low dust · crisp stars",
+    },
+  ];
 
 export function CustomizePanel() {
   const {
@@ -43,6 +56,8 @@ export function CustomizePanel() {
     datasetScale,
     setCustomizeOpen,
     updatePreferences,
+    applyCameraPreset,
+    setControlsHidden,
     setDatasetScale,
   } = useOrbit();
 
@@ -58,12 +73,12 @@ export function CustomizePanel() {
 
   return (
     <aside
-      aria-label="Customize universe appearance"
-      className="pointer-events-auto absolute right-3.5 top-14 z-30 flex max-h-[calc(100vh-5.5rem)] w-[312px] flex-col rounded-xl bg-orbit-panel/95 ring-1 ring-white/[0.1] backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.68)]"
+      aria-label="View and appearance settings"
+      className="pointer-events-auto absolute right-3.5 top-[62px] z-30 flex max-h-[calc(100vh-5.5rem)] w-[312px] max-w-[calc(100vw-1.75rem)] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 backdrop-blur-md shadow-[0_20px_52px_rgba(0,0,0,0.72)]"
     >
-      <div className="flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5">
-        <h2 className="text-[13.5px] font-medium text-orbit-ivory">
-          Appearance & filters
+      <div className="flex items-center justify-between border-b border-orbit-border px-3.5 py-2.5">
+        <h2 className="text-[13.5px] font-medium text-orbit-text">
+          View & graphics
         </h2>
         <div className="flex items-center gap-1">
           <button
@@ -76,87 +91,139 @@ export function CustomizePanel() {
                 labelDensity: DEFAULT_PREFERENCES.labelDensity,
                 autoOrbit: DEFAULT_PREFERENCES.autoOrbit,
                 lowPowerMode: DEFAULT_PREFERENCES.lowPowerMode,
+                showOrbitalGuides: DEFAULT_PREFERENCES.showOrbitalGuides,
                 showOrphans: DEFAULT_PREFERENCES.showOrphans,
                 showUnresolved: DEFAULT_PREFERENCES.showUnresolved,
                 hiddenFolders: [],
               })
             }
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+            className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11.5px] text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
           >
-            <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+            <RotateCcw className="h-3 w-3" strokeWidth={1.6} />
             Reset
           </button>
           <button
             type="button"
             onClick={() => setCustomizeOpen(false)}
-            aria-label="Close appearance panel"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+            aria-label="Close view settings"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} />
+            <X className="h-4 w-4" strokeWidth={1.6} />
           </button>
         </div>
       </div>
 
-      <div className="overflow-y-auto p-3.5 space-y-4 text-[13px]">
-        {/* Galaxy Spatial Presets */}
+      <div className="overflow-y-auto p-3.5 space-y-4 text-[12.5px]">
+        {/* Camera Angle Presets (Tilted, Edge-on, Overhead, Close) */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[12px] font-medium text-orbit-secondary">
-              Galaxy formation preset
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-orbit-secondary">
+              <Camera className="h-3.5 w-3.5 text-orbit-nav" strokeWidth={1.6} />
+              Camera angle
             </span>
-            {preferences.mapMode !== "galaxy" && (
-              <button
-                type="button"
-                onClick={() => updatePreferences({ mapMode: "galaxy" })}
-                className="text-[11px] text-orbit-accent hover:underline"
-              >
-                Switch to Galaxy
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setCustomizeOpen(false);
+                setControlsHidden(true);
+              }}
+              className="flex items-center gap-1 text-[11px] text-orbit-muted hover:text-orbit-text"
+            >
+              <EyeOff className="h-3 w-3" strokeWidth={1.5} />
+              Hide UI (H)
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {PRESETS.map((preset) => {
-              const active = preferences.galaxyPreset === preset.id;
-              return (
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1">
+            {CAMERA_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyCameraPreset(preset.id)}
+                className="h-7 rounded-lg text-[11.5px] font-medium text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Orbital Guides, Motion & Labels */}
+        <div className="space-y-2.5 border-t border-orbit-border/75 pt-3">
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-orbit-secondary">Orbital guides</span>
+            <input
+              type="checkbox"
+              checked={preferences.showOrbitalGuides}
+              onChange={(e) =>
+                updatePreferences({ showOrbitalGuides: e.target.checked })
+              }
+              className="h-4 w-4 rounded accent-orbit-accent"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between">
+            <span className="text-orbit-secondary">Ambient auto-orbit</span>
+            <input
+              type="checkbox"
+              checked={preferences.autoOrbit}
+              onChange={(e) =>
+                updatePreferences({ autoOrbit: e.target.checked })
+              }
+              className="h-4 w-4 rounded accent-orbit-accent"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between">
+            <div>
+              <span className="block text-orbit-secondary">
+                Low-power mode (M1 Pro Eco)
+              </span>
+              <span className="block text-[10.5px] text-orbit-muted">
+                Reduces raymarch steps, star dust & DPR
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.lowPowerMode}
+              onChange={(e) =>
+                updatePreferences({ lowPowerMode: e.target.checked })
+              }
+              className="h-4 w-4 rounded accent-orbit-accent"
+            />
+          </label>
+
+          <div>
+            <span className="mb-1.5 block text-[12px] text-orbit-secondary">
+              Labels
+            </span>
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1">
+              {(["minimal", "smart", "all"] as const).map((lvl) => (
                 <button
-                  key={preset.id}
+                  key={lvl}
                   type="button"
-                  onClick={() =>
-                    updatePreferences({
-                      galaxyPreset: preset.id,
-                      mapMode:
-                        preferences.mapMode === "black-hole"
-                          ? "galaxy"
-                          : preferences.mapMode,
-                    })
-                  }
-                  className={`flex flex-col items-start rounded-lg p-2 text-left transition-colors ${
-                    active
-                      ? "bg-orbit-hover ring-1 ring-orbit-accent/55"
-                      : "bg-orbit-elevated/70 ring-1 ring-white/[0.06] hover:bg-orbit-hover/70"
+                  onClick={() => updatePreferences({ labelDensity: lvl })}
+                  className={`h-7 rounded-lg py-0.5 text-[11.5px] capitalize transition-colors ${
+                    preferences.labelDensity === lvl
+                      ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
+                      : "text-orbit-muted hover:text-orbit-text"
                   }`}
                 >
-                  <span className="text-[12.5px] font-medium text-orbit-ivory">
-                    {preset.title}
-                  </span>
-                  <span className="mt-0.5 text-[10.5px] leading-snug text-orbit-muted">
-                    {preset.subtitle}
-                  </span>
+                  {lvl}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
         </div>
 
         {/* Sliders: Glow & Cosmic Dust */}
-        <div className="space-y-3 border-t border-white/[0.06] pt-3">
+        <div className="space-y-2.5 border-t border-orbit-border/75 pt-3">
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label
                 htmlFor="orbit-glow-slider"
                 className="text-[12px] text-orbit-secondary"
               >
-                Accretion & star glow
+                Disc & stellar radiance
               </label>
               <span className="font-mono text-[11px] tabular-nums text-orbit-muted">
                 {Math.round(preferences.glowIntensity * 100)}%
@@ -165,7 +232,7 @@ export function CustomizePanel() {
             <input
               id="orbit-glow-slider"
               type="range"
-              min={0.25}
+              min={0.35}
               max={1.35}
               step={0.05}
               value={preferences.glowIntensity}
@@ -182,7 +249,7 @@ export function CustomizePanel() {
                 htmlFor="orbit-dust-slider"
                 className="text-[12px] text-orbit-secondary"
               >
-                Ambient cosmic dust
+                Galactic dust & background stars
               </label>
               <span className="font-mono text-[11px] tabular-nums text-orbit-muted">
                 {Math.round(preferences.dustDensity * 100)}%
@@ -191,7 +258,7 @@ export function CustomizePanel() {
             <input
               id="orbit-dust-slider"
               type="range"
-              min={0}
+              min={0.1}
               max={1.2}
               step={0.05}
               value={preferences.dustDensity}
@@ -201,85 +268,73 @@ export function CustomizePanel() {
               className="h-1.5 w-full cursor-pointer accent-orbit-accent"
             />
           </div>
+        </div>
 
-          {/* Label Density */}
-          <div>
-            <span className="mb-1.5 block text-[12px] text-orbit-secondary">
-              Label density
+        {/* Galaxy Formation Presets */}
+        <div className="border-t border-orbit-border/75 pt-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[12px] font-medium text-orbit-secondary">
+              Galaxy structure
             </span>
-            <div className="grid grid-cols-4 gap-1 rounded-lg bg-orbit-elevated p-1 ring-1 ring-white/[0.06]">
-              {(["minimal", "smart", "all"] as const).map((lvl) => (
+            {preferences.mapMode !== "galaxy" && (
+              <button
+                type="button"
+                onClick={() => updatePreferences({ mapMode: "galaxy" })}
+                className="text-[11px] text-orbit-nav hover:underline"
+              >
+                Open Galaxy
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {GALAXY_PRESETS.map((preset) => {
+              const active = preferences.galaxyPreset === preset.id;
+              return (
                 <button
-                  key={lvl}
+                  key={preset.id}
                   type="button"
-                  onClick={() => updatePreferences({ labelDensity: lvl })}
-                  className={`h-6 rounded-md text-[12px] capitalize transition-colors ${
-                    preferences.labelDensity === lvl
-                      ? "bg-orbit-hover font-medium text-orbit-ivory ring-1 ring-white/[0.1]"
-                      : "text-orbit-muted hover:text-orbit-text"
+                  onClick={() =>
+                    updatePreferences({
+                      galaxyPreset: preset.id,
+                      mapMode: "galaxy",
+                    })
+                  }
+                  className={`flex flex-col items-start rounded-xl border p-2 text-left transition-colors ${
+                    active
+                      ? "border-orbit-nav/65 bg-orbit-hover"
+                      : "border-orbit-border/70 bg-orbit-elevated/60 hover:bg-orbit-hover/65"
                   }`}
                 >
-                  {lvl}
+                  <span className="text-[12px] font-medium text-orbit-text">
+                    {preset.title}
+                  </span>
+                  <span className="mt-0.5 text-[10px] leading-snug text-orbit-muted">
+                    {preset.subtitle}
+                  </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Motion & M1 Pro Eco Toggles */}
-        <div className="space-y-2 border-t border-white/[0.06] pt-3">
-          <label className="flex cursor-pointer items-center justify-between">
-            <span className="text-[12.5px] text-orbit-secondary">
-              Auto-orbit camera
-            </span>
-            <input
-              type="checkbox"
-              checked={preferences.autoOrbit}
-              onChange={(e) =>
-                updatePreferences({ autoOrbit: e.target.checked })
-              }
-              className="h-4 w-4 rounded accent-orbit-accent"
-            />
-          </label>
-
-          <label className="flex cursor-pointer items-center justify-between">
-            <div>
-              <span className="block text-[12.5px] text-orbit-secondary">
-                Low-power mode (M1 Pro Eco)
-              </span>
-              <span className="block text-[11px] text-orbit-muted">
-                Reduces particles, trails, and pixel ratio
-              </span>
-            </div>
-            <input
-              type="checkbox"
-              checked={preferences.lowPowerMode}
-              onChange={(e) =>
-                updatePreferences({ lowPowerMode: e.target.checked })
-              }
-              className="h-4 w-4 rounded accent-orbit-accent"
-            />
-          </label>
-        </div>
-
-        {/* Folder Filter Checkboxes (matches 00:25 in reference video) */}
-        <div className="border-t border-white/[0.06] pt-3">
+        {/* Folder & Orphan/Unresolved Filters */}
+        <div className="border-t border-orbit-border/75 pt-3">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[12px] font-medium text-orbit-secondary">
-              Filter constellations
+              Constellation filters
             </span>
             {preferences.hiddenFolders.length > 0 && (
               <button
                 type="button"
                 onClick={() => updatePreferences({ hiddenFolders: [] })}
-                className="text-[11px] text-orbit-accent hover:underline"
+                className="text-[11px] text-orbit-nav hover:underline"
               >
                 Show all
               </button>
             )}
           </div>
 
-          <div className="space-y-1">
+          <div className="max-h-36 overflow-y-auto space-y-0.5">
             {Object.keys(index.folderCounts).map((folder) => {
               const shown = !preferences.hiddenFolders.includes(folder);
               return (
@@ -288,16 +343,16 @@ export function CustomizePanel() {
                   type="button"
                   onClick={() => toggleFolderVisibility(folder)}
                   aria-pressed={shown}
-                  className={`flex h-7 w-full items-center justify-between rounded-md px-2 text-[12.5px] transition-colors hover:bg-orbit-elevated ${
-                    shown ? "text-orbit-text" : "text-orbit-muted opacity-50"
+                  className={`flex h-7 w-full items-center justify-between rounded-lg px-2 text-[12px] transition-colors hover:bg-orbit-elevated ${
+                    shown ? "text-orbit-text" : "text-orbit-muted opacity-45"
                   }`}
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="flex items-center gap-2 truncate">
                     <span
-                      className="h-2 w-2 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full"
                       style={{ backgroundColor: folderColor(folder) }}
                     />
-                    <span>{folder}</span>
+                    <span className="truncate">{folder}</span>
                   </span>
                   <span className="font-mono text-[11px] tabular-nums text-orbit-muted">
                     {index.folderCounts[folder] ?? 0}
@@ -307,7 +362,7 @@ export function CustomizePanel() {
             })}
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
             <button
               type="button"
               onClick={() =>
@@ -315,13 +370,13 @@ export function CustomizePanel() {
                   showUnresolved: !preferences.showUnresolved,
                 })
               }
-              className={`rounded-md px-2 py-1.5 font-mono text-[11px] ring-1 transition-colors ${
+              className={`rounded-lg border px-2 py-1.5 font-mono text-[10.5px] transition-colors ${
                 preferences.showUnresolved
-                  ? "bg-orbit-elevated text-orbit-text ring-white/[0.08]"
-                  : "bg-orbit-void/60 text-orbit-muted ring-white/[0.04]"
+                  ? "border-orbit-border bg-orbit-elevated text-orbit-text"
+                  : "border-orbit-border/40 bg-orbit-void/60 text-orbit-muted"
               }`}
             >
-              Unresolved: {preferences.showUnresolved ? "shown" : "hidden"}
+              Unresolved: {preferences.showUnresolved ? "on" : "off"}
             </button>
 
             <button
@@ -329,44 +384,45 @@ export function CustomizePanel() {
               onClick={() =>
                 updatePreferences({ showOrphans: !preferences.showOrphans })
               }
-              className={`rounded-md px-2 py-1.5 font-mono text-[11px] ring-1 transition-colors ${
+              className={`rounded-lg border px-2 py-1.5 font-mono text-[10.5px] transition-colors ${
                 preferences.showOrphans
-                  ? "bg-orbit-elevated text-orbit-text ring-white/[0.08]"
-                  : "bg-orbit-void/60 text-orbit-muted ring-white/[0.04]"
+                  ? "border-orbit-border bg-orbit-elevated text-orbit-text"
+                  : "border-orbit-border/40 bg-orbit-void/60 text-orbit-muted"
               }`}
             >
-              Orphans: {preferences.showOrphans ? "shown" : "hidden"}
+              Orphans: {preferences.showOrphans ? "on" : "off"}
             </button>
           </div>
         </div>
 
-        {/* M1 Pro Stress-Test Scale Selector (Section 4 Acceptance Checklist) */}
-        <div className="border-t border-white/[0.06] pt-3">
+        {/* M1 Pro Scale Benchmark (22, 100, 1k, 5k, 10k) */}
+        <div className="border-t border-orbit-border/75 pt-3">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-[12px] font-medium text-orbit-secondary">
-              <Cpu className="h-3.5 w-3.5 text-orbit-university" strokeWidth={1.5} />
-              Performance benchmark
+              <Cpu className="h-3.5 w-3.5 text-orbit-university" strokeWidth={1.6} />
+              Scale benchmark
             </span>
             <span className="font-mono text-[11px] tabular-nums text-orbit-university">
               <FrameRate />
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-orbit-elevated p-1 ring-1 ring-white/[0.06]">
+          <div className="grid grid-cols-5 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1">
             {(
               [
-                { id: "demo", label: "My vault" },
-                { id: "100", label: "100 notes" },
-                { id: "1000", label: "1,000" },
-                { id: "5000", label: "5,000" },
+                { id: "demo", label: "Vault" },
+                { id: "100", label: "100" },
+                { id: "1000", label: "1k" },
+                { id: "5000", label: "5k" },
+                { id: "10000", label: "10k" },
               ] as { id: DatasetScale; label: string }[]
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setDatasetScale(opt.id)}
-                className={`h-6 rounded-md font-mono text-[11px] transition-colors ${
+                className={`h-7 rounded-lg py-0.5 font-mono text-[10.5px] transition-colors ${
                   datasetScale === opt.id
-                    ? "bg-orbit-hover font-medium text-orbit-ivory ring-1 ring-white/[0.1]"
+                    ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/60"
                     : "text-orbit-muted hover:text-orbit-text"
                 }`}
               >

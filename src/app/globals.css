@@ -12,8 +12,8 @@
 html,
 body {
   height: 100%;
-  background-color: #06070c;
-  color: #f5f4fa;
+  background-color: #03060b;
+  color: #edf3fc;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -36,9 +36,9 @@ body {
   top: 0.75rem;
   left: 0.75rem;
   z-index: 100;
-  border-radius: 0.5rem;
-  background-color: #ffca9e;
-  color: #06070c;
+  border-radius: 0.625rem;
+  background-color: #ffc579;
+  color: #03060b;
   padding: 0.5rem 0.875rem;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -56,23 +56,29 @@ dialog::backdrop {
 
 /* High-contrast accessible keyboard focus ring */
 :where(a:any-link, button, select, summary):focus-visible {
-  outline: 2px solid #ffca9e;
+  outline: 2px solid #58a6ff;
   outline-offset: 2px;
 }
 
-/* Quiet dark scrollbars */
+/* Quiet midnight scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(245, 244, 250, 0.16) transparent;
+  scrollbar-color: rgba(167, 182, 201, 0.22) transparent;
 }
 
-/* The sidebar and editor can leave a phone-sized map on a desktop. */
-@container (width < 840px) {
-  .orbit-map-hint { display: none; }
+/* Responsive container rules when reader drawer narrows the canvas */
+@container (width < 860px) {
+  .orbit-map-hint {
+    display: none;
+  }
 }
-@container (width < 660px) {
-  .orbit-hud-text { display: none; }
+@container (width < 680px) {
+  .orbit-hud-text {
+    display: none;
+  }
 }
-@container (width < 480px) {
-  .orbit-mode-text { display: none; }
+@container (width < 460px) {
+  .orbit-mode-text {
+    display: none;
+  }
 }

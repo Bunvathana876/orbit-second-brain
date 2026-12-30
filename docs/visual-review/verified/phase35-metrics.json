@@ -1,0 +1,313 @@
+{
+  "hardware": {
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)",
+    "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+    "chrome": "Chrome/159.0.8154.113",
+    "macOS": "26.5.2"
+  },
+  "videoPath": "orbit-phase3.5-walkthrough.mp4",
+  "videoFrames": 164,
+  "benchmarks": [
+    {
+      "scale": 22,
+      "mode": "Black hole",
+      "frames": 138,
+      "draws": 958,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 28.1,
+      "canvas": [
+        1944,
+        1215
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "avgFps": 60,
+      "heapMiB": 14.7,
+      "webglStats": {
+        "draws": 18453,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 22,
+      "mode": "Galaxy",
+      "frames": 137,
+      "draws": 1228,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 33.4,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "avgFps": 60,
+      "heapMiB": 12.7,
+      "webglStats": {
+        "draws": 20304,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 22,
+      "mode": "Graph",
+      "frames": 137,
+      "draws": 1092,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 34.5,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 14.1,
+      "webglStats": {
+        "draws": 22084,
+        "liveBuffers": 51,
+        "liveTextures": 5,
+        "livePrograms": 13
+      }
+    },
+    {
+      "scale": 1000,
+      "mode": "Black hole",
+      "frames": 136,
+      "draws": 946,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 32.5,
+      "canvas": [
+        1944,
+        1215
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 21.1,
+      "webglStats": {
+        "draws": 23740,
+        "liveBuffers": 42,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 1000,
+      "mode": "Galaxy",
+      "frames": 136,
+      "draws": 1220,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 31.8,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 15.8,
+      "webglStats": {
+        "draws": 25582,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 1000,
+      "mode": "Graph",
+      "frames": 138,
+      "draws": 819,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 32.1,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 23.9,
+      "webglStats": {
+        "draws": 26946,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 5000,
+      "mode": "Black hole",
+      "frames": 137,
+      "draws": 954,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 33.2,
+      "canvas": [
+        1944,
+        1215
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "avgFps": 60,
+      "heapMiB": 54.6,
+      "webglStats": {
+        "draws": 28594,
+        "liveBuffers": 42,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 5000,
+      "mode": "Galaxy",
+      "frames": 138,
+      "draws": 1236,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 33,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 37.8,
+      "webglStats": {
+        "draws": 30462,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 5000,
+      "mode": "Graph",
+      "frames": 139,
+      "draws": 826,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 35.5,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "avgFps": 60,
+      "heapMiB": 49.6,
+      "webglStats": {
+        "draws": 31822,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 10000,
+      "mode": "Black hole",
+      "frames": 134,
+      "draws": 932,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 33.7,
+      "canvas": [
+        1944,
+        1215
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 99.9,
+      "webglStats": {
+        "draws": 33453,
+        "liveBuffers": 42,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 10000,
+      "mode": "Galaxy",
+      "frames": 138,
+      "draws": 1238,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 34,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "avgFps": 60,
+      "heapMiB": 93.8,
+      "webglStats": {
+        "draws": 35322,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    },
+    {
+      "scale": 10000,
+      "mode": "Graph",
+      "frames": 138,
+      "draws": 821,
+      "estimatedMissed60Hz": 0,
+      "longestMs": 16.8,
+      "selectionMs": 39.7,
+      "canvas": [
+        2520,
+        1575
+      ],
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "avgFps": 60,
+      "heapMiB": 78.9,
+      "webglStats": {
+        "draws": 36677,
+        "liveBuffers": 46,
+        "liveTextures": 5,
+        "livePrograms": 11
+      }
+    }
+  ],
+  "scaleSwitchMs": {
+    "22": 35.8,
+    "1000": 73.4,
+    "5000": 140,
+    "10000": 228.4
+  },
+  "gpuLifecycle": {
+    "before15ModeSwitches": {
+      "draws": 37995,
+      "liveBuffers": 51,
+      "liveTextures": 5,
+      "livePrograms": 13
+    },
+    "after15ModeSwitches": {
+      "draws": 39974,
+      "liveBuffers": 51,
+      "liveTextures": 5,
+      "livePrograms": 13
+    },
+    "simulatedHiddenDrawsDuring450ms": 0,
+    "listViewDrawsDuring450ms": 0,
+    "fullWidthReaderDrawsDuring450ms": 0
+  },
+  "demoSaveAndReopenPersisted": true
+}

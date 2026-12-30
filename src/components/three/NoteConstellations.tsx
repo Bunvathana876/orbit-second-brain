@@ -8,35 +8,39 @@ import {
   GraphEdge,
   IndexedNote,
   MapMode,
+  TopFolder,
   UnresolvedNode,
 } from "@/types/orbit";
 import { folderColor } from "@/lib/markdown/parser";
-import { SpatialLayoutResult } from "@/lib/spatial/layouts";
+import { OrbitalRingSpec, SpatialLayoutResult } from "@/lib/spatial/layouts";
 
 interface NoteConstellationsProps {
   notes: IndexedNote[];
   edges: GraphEdge[];
-  constellationEdges: GraphEdge[];
   unresolvedNodes: UnresolvedNode[];
   showUnresolved: boolean;
+  showOrbitalGuides: boolean;
   favorites: string[];
   mapMode: MapMode;
   galaxyPreset: GalaxyPreset;
   targetLayout: SpatialLayoutResult;
   currentPosMapRef: React.MutableRefObject<Map<string, THREE.Vector3>>;
   selectedNoteId: string | null;
+  selectedFolder: TopFolder | null;
   hoveredNoteId: string | null;
   focusedAnchorId: string | null;
+  focusedFolder: TopFolder | null;
+  directNeighborIds: Set<string>;
   focusedNeighborIds: Set<string>;
   glowIntensity: number;
   paused: boolean;
   lowPower: boolean;
   onHoverNote: (id: string | null) => void;
   onSelectNote: (id: string | null) => void;
-  onOpenNote: (id: string) => void;
+  onFocusOrDoubleClickNote: (id: string) => void;
 }
 
-// Soft radial star glow sprite texture generated procedurally in-memory (zero network requests)
+// Crisp stellar diffraction/corona texture generated procedurally in-memory
 function createStarGlowTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const size = 128;
@@ -55,9 +59,9 @@ function createStarGlowTexture(): THREE.CanvasTexture | null {
     size / 2
   );
   grad.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
-  grad.addColorStop(0.18, "rgba(255, 250, 240, 0.92)");
-  grad.addColorStop(0.42, "rgba(255, 240, 220, 0.34)");
-  grad.addColorStop(0.75, "rgba(255, 230, 210, 0.08)");
+  grad.addColorStop(0.14, "rgba(255, 248, 236, 0.94)");
+  grad.addColorStop(0.34, "rgba(255, 232, 200, 0.36)");
+  grad.addColorStop(0.68, "rgba(180, 205, 245, 0.08)");
   grad.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
 
   ctx.fillStyle = grad;
@@ -68,40 +72,197 @@ function createStarGlowTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+/**
+ * Thin, muted 3D orbital guide rings (Solar-System Simulator style).
+ * Highlights at most one active folder path at a time in Black Hole / Galaxy,
+ * or renders faint dashed inner/outer planetary orbits in Graph mode.
+ */
+function OrbitalGuidesLayer({
+  rings,
+  activeFolder,
+  visible,
+}: {
+  rings: OrbitalRingSpec[];
+  activeFolder: TopFolder | null;
+  visible: boolean;
+}) {
+  const geometry = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    if (!visible || rings.length === 0) return geo;
+
+    const segments = 192;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const colorTmp = new THREE.Color();
+    const mutedSlate = new THREE.Color("#2D435E");
+    const innerOrbitTint = new THREE.Color("#58A6FF");
+    const outerOrbitTint = new THREE.Color("#334B68");
+    const warmHighlight = new THREE.Color("#FFC579");
+
+    for (const ring of rings) {
+      const isHighlighted = Boolean(
+        ring.folder && activeFolder && ring.folder === activeFolder
+      );
+
+      let alphaWeight = 0.22;
+      if (ring.tier === "folder-orbit") {
+        if (isHighlighted) {
+          colorTmp
+            .set(folderColor(ring.folder!))
+            .lerp(warmHighlight, 0.45);
+          alphaWeight = 0.68;
+        } else {
+          colorTmp.copy(mutedSlate);
+          alphaWeight = activeFolder ? 0.1 : 0.38;
+        }
+      } else if (ring.tier === "sector-arc") {
+        if (isHighlighted) {
+          colorTmp.set(folderColor(ring.folder ?? "Projects")).lerp(warmHighlight, 0.4);
+          alphaWeight = 0.46;
+        } else {
+          colorTmp.copy(mutedSlate);
+          alphaWeight = 0.11;
+        }
+      } else if (ring.tier === "inner-direct") {
+        colorTmp.copy(innerOrbitTint).lerp(warmHighlight, 0.25);
+        alphaWeight = 0.36;
+      } else {
+        colorTmp.copy(outerOrbitTint);
+        alphaWeight = 0.2;
+      }
+
+      colorTmp.multiplyScalar(alphaWeight);
+
+      const stepStride = ring.dashed ? 2 : 1;
+      for (let s = 0; s < segments; s += stepStride) {
+        const a0 = (s / segments) * Math.PI * 2;
+        const a1 = ((s + 1) / segments) * Math.PI * 2;
+
+        const c0 = Math.cos(a0) * ring.radiusX;
+        const s0 = Math.sin(a0) * ring.radiusZ;
+        const c1 = Math.cos(a1) * ring.radiusX;
+        const s1 = Math.sin(a1) * ring.radiusZ;
+
+        const x0 =
+          ring.center[0] + ring.basisU[0] * c0 + ring.basisV[0] * s0;
+        const y0 =
+          ring.center[1] + ring.basisU[1] * c0 + ring.basisV[1] * s0;
+        const z0 =
+          ring.center[2] + ring.basisU[2] * c0 + ring.basisV[2] * s0;
+
+        const x1 =
+          ring.center[0] + ring.basisU[0] * c1 + ring.basisV[0] * s1;
+        const y1 =
+          ring.center[1] + ring.basisU[1] * c1 + ring.basisV[1] * s1;
+        const z1 =
+          ring.center[2] + ring.basisU[2] * c1 + ring.basisV[2] * s1;
+
+        positions.push(x0, y0, z0, x1, y1, z1);
+        colors.push(
+          colorTmp.r,
+          colorTmp.g,
+          colorTmp.b,
+          colorTmp.r,
+          colorTmp.g,
+          colorTmp.b
+        );
+      }
+    }
+
+    geo.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(positions, 3)
+    );
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    return geo;
+  }, [activeFolder, rings, visible]);
+
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  if (!visible || rings.length === 0) return null;
+
+  return (
+    <lineSegments geometry={geometry} raycast={() => null} renderOrder={1}>
+      <lineBasicMaterial
+        vertexColors
+        transparent
+        opacity={0.95}
+        blending={THREE.AdditiveBlending}
+        depthWrite={false}
+      />
+    </lineSegments>
+  );
+}
+
 export function NoteConstellations({
   notes,
   edges,
-  constellationEdges,
   unresolvedNodes,
   showUnresolved,
+  showOrbitalGuides,
   favorites,
   mapMode,
   galaxyPreset,
   targetLayout,
   currentPosMapRef,
   selectedNoteId,
+  selectedFolder,
   hoveredNoteId,
   focusedAnchorId,
+  focusedFolder,
+  directNeighborIds,
   focusedNeighborIds,
   glowIntensity,
   paused,
   lowPower,
   onHoverNote,
   onSelectNote,
-  onOpenNote,
+  onFocusOrDoubleClickNote,
 }: NoteConstellationsProps) {
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
   const coreMeshRef = useRef<THREE.InstancedMesh>(null);
   const haloMeshRef = useRef<THREE.InstancedMesh>(null);
   const hitMeshRef = useRef<THREE.InstancedMesh>(null);
+  const ringMeshRef = useRef<THREE.InstancedMesh>(null);
+
+  // Track pointer movement so a drag orbit NEVER triggers a star click or opens a note
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const wasDraggedRef = useRef(false);
+
+  useEffect(() => {
+    const dom = gl.domElement;
+    const onDown = (ev: PointerEvent) => {
+      pointerDownPosRef.current = { x: ev.clientX, y: ev.clientY };
+      wasDraggedRef.current = false;
+    };
+    const onMove = (ev: PointerEvent) => {
+      const start = pointerDownPosRef.current;
+      if (!start) return;
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) {
+        wasDraggedRef.current = true;
+      }
+    };
+    const onUp = () => {
+      pointerDownPosRef.current = null;
+    };
+    dom.addEventListener("pointerdown", onDown);
+    dom.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      dom.removeEventListener("pointerdown", onDown);
+      dom.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [gl]);
 
   const glowTexture = useMemo(() => createStarGlowTexture(), []);
   const favSet = useMemo(() => new Set(favorites), [favorites]);
 
   useEffect(() => {
     const map = currentPosMapRef.current;
-    for (const id of map.keys())
+    for (const id of map.keys()) {
       if (!targetLayout.notePositions[id]) map.delete(id);
+    }
     for (const note of notes) {
       const target = targetLayout.notePositions[note.id] ?? [0, 0, 0];
       if (!map.has(note.id)) {
@@ -116,69 +277,108 @@ export function NoteConstellations({
     [notes]
   );
 
+  const notesById = useMemo(
+    () => new Map(notes.map((n) => [n.id, n])),
+    [notes]
+  );
+
+  // Build directional link lookup (source -> target) for showing direction chevrons on selection/hover
+  const directedLinkSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const n of notes) {
+      for (const out of n.outgoingLinks) {
+        if (out.targetId && starColors.has(out.targetId)) {
+          set.add(`${n.id}=>${out.targetId}`);
+        }
+      }
+    }
+    return set;
+  }, [notes, starColors]);
+
+  // ONLY real Markdown WikiLink relationships receive connection lines (zero fake constellation triangles!)
   const activeEdges = useMemo(() => {
     const realVisible = edges.filter(
-      (e) => starColors.has(e.sourceId) && starColors.has(e.targetId)
-    );
-    const constVisible = constellationEdges.filter(
-      (e) => starColors.has(e.sourceId) && starColors.has(e.targetId)
+      (e) =>
+        e.kind === "wikilink" &&
+        starColors.has(e.sourceId) &&
+        starColors.has(e.targetId)
     );
 
     if (mapMode === "graph") {
+      if (focusedAnchorId) {
+        return realVisible.filter(
+          (e) => focusedNeighborIds.has(e.sourceId) && focusedNeighborIds.has(e.targetId)
+        );
+      }
       return realVisible;
     }
-    if (mapMode === "galaxy") {
-      const seen = new Set<string>();
-      const merged: GraphEdge[] = [];
-      for (const e of realVisible) {
-        const pair = [e.sourceId, e.targetId].sort().join("::");
-        seen.add(pair);
-        merged.push(e);
-      }
-      for (const c of constVisible) {
-        const pair = [c.sourceId, c.targetId].sort().join("::");
-        if (!seen.has(pair)) merged.push(c);
-      }
-      return merged;
-    }
-    if (!selectedNoteId && !focusedAnchorId) {
-      return constVisible;
-    }
-    const activeAnchor = focusedAnchorId ?? selectedNoteId;
-    const extraReal = realVisible.filter(
+
+    // In Black Hole & Galaxy: reveal real links cleanly around selection, focus, or hover
+    const activeAnchor = hoveredNoteId ?? selectedNoteId ?? focusedAnchorId;
+    if (!activeAnchor) return [];
+    return realVisible.filter(
       (e) => e.sourceId === activeAnchor || e.targetId === activeAnchor
     );
-    return [...constVisible, ...extraReal];
   }, [
-    constellationEdges,
     edges,
+    focusedNeighborIds,
     focusedAnchorId,
+    hoveredNoteId,
     mapMode,
     selectedNoteId,
     starColors,
   ]);
 
-  const hasFocusFilter = Boolean(selectedNoteId || focusedAnchorId);
+  const activeFolderHighlight = useMemo<TopFolder | null>(() => {
+    if (selectedFolder) return selectedFolder;
+    if (focusedFolder) return focusedFolder;
+    const activeNoteId = hoveredNoteId ?? selectedNoteId ?? focusedAnchorId;
+    if (activeNoteId) return notesById.get(activeNoteId)?.folder ?? null;
+    return null;
+  }, [
+    focusedAnchorId,
+    focusedFolder,
+    hoveredNoteId,
+    notesById,
+    selectedFolder,
+    selectedNoteId,
+  ]);
+
+  const hasNoteFocus = Boolean(selectedNoteId || focusedAnchorId);
+  const hasFolderFocus = Boolean(
+    !hasNoteFocus && (selectedFolder || focusedFolder)
+  );
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const colorScratch = useMemo(() => new THREE.Color(), []);
-  const whiteColor = useMemo(() => new THREE.Color("#FFF9EE"), []);
-  const mutedColor = useMemo(() => new THREE.Color("#232534"), []);
+  const whiteColor = useMemo(() => new THREE.Color("#FFF6E5"), []);
+  const warmAccentColor = useMemo(() => new THREE.Color("#FFC579"), []);
+  const navBlueColor = useMemo(() => new THREE.Color("#79B8FF"), []);
+  const mutedColor = useMemo(() => new THREE.Color("#182436"), []);
+  const dirVecScratch = useMemo(() => new THREE.Vector3(), []);
+  const perpScratch = useMemo(() => new THREE.Vector3(), []);
+  const camVecScratch = useMemo(() => new THREE.Vector3(), []);
 
+  // Allocate batched line buffer with space for edges + directional chevron ticks on incident edges
+  const maxSegments = Math.max(1, activeEdges.length + 64);
   const lineBuffers = useMemo(() => {
-    const segCount = Math.max(1, activeEdges.length);
     const geo = new THREE.BufferGeometry();
-    for (const name of ["position", "color"]) {
-      geo.setAttribute(
-        name,
-        new THREE.BufferAttribute(new Float32Array(segCount * 6), 3)
-      );
-    }
-    geo.setDrawRange(0, activeEdges.length * 2);
+    geo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(maxSegments * 6), 3)
+    );
+    geo.setAttribute(
+      "color",
+      new THREE.BufferAttribute(new Float32Array(maxSegments * 6), 3)
+    );
+    geo.setDrawRange(0, 0);
     return geo;
-  }, [activeEdges.length]);
+  }, [maxSegments]);
+
+  const reticleGeo = useMemo(() => new THREE.RingGeometry(0.91, 1.0, 48), []);
 
   useEffect(() => () => lineBuffers.dispose(), [lineBuffers]);
+  useEffect(() => () => reticleGeo.dispose(), [reticleGeo]);
   useEffect(
     () => () => {
       glowTexture?.dispose();
@@ -192,12 +392,17 @@ export function NoteConstellations({
     const coreMesh = coreMeshRef.current;
     const haloMesh = haloMeshRef.current;
     const hitMesh = hitMeshRef.current;
+    const ringMesh = ringMeshRef.current;
     if (!coreMesh || !hitMesh) return;
 
     coreMesh.count = hitMesh.count = count;
     if (haloMesh) haloMesh.count = count;
+
     const posMap = currentPosMapRef.current;
     const pulseTime = clock.elapsedTime;
+    const activeInspectId = hoveredNoteId ?? selectedNoteId ?? focusedAnchorId;
+
+    let ringInstanceCount = 0;
 
     for (let i = 0; i < count; i++) {
       const note = notes[i];
@@ -207,32 +412,39 @@ export function NoteConstellations({
         cur = new THREE.Vector3(target[0], target[1], target[2]);
         posMap.set(note.id, cur);
       } else {
-        cur.x = THREE.MathUtils.damp(cur.x, target[0], 5.5, delta);
-        cur.y = THREE.MathUtils.damp(cur.y, target[1], 5.5, delta);
-        cur.z = THREE.MathUtils.damp(cur.z, target[2], 5.5, delta);
+        cur.x = THREE.MathUtils.damp(cur.x, target[0], 6.0, delta);
+        cur.y = THREE.MathUtils.damp(cur.y, target[1], 6.0, delta);
+        cur.z = THREE.MathUtils.damp(cur.z, target[2], 6.0, delta);
       }
 
       const isSelected = note.id === selectedNoteId;
+      const isFocusedCenter = note.id === focusedAnchorId;
       const isHovered = note.id === hoveredNoteId;
-      const isInFocusNeighborhood =
-        !hasFocusFilter || focusedNeighborIds.has(note.id);
+      const isDirect = hasNoteFocus && directNeighborIds.has(note.id);
+      const isSecond =
+        hasNoteFocus && !isSelected && !isFocusedCenter && !isDirect && focusedNeighborIds.has(note.id);
+      const isInSelectedFolder =
+        hasFolderFocus && note.folder === (selectedFolder ?? focusedFolder);
       const isFav = favSet.has(note.id);
 
+      // Subtle, crisp stellar core size hierarchy (selected > direct > indirect > dimmed)
       const baseScale =
-        0.072 + Math.min(0.065, note.degree * 0.011) + (isFav ? 0.016 : 0);
+        (mapMode === "galaxy" ? 0.064 : 0.074) +
+        Math.min(0.055, note.degree * 0.009) +
+        (isFav ? 0.012 : 0);
+
       const pulse =
-        isSelected && !lowPower && !paused
-          ? 1 + 0.1 * Math.sin(pulseTime * 3.2)
+        (isSelected || isFocusedCenter) && !lowPower && !paused
+          ? 1 + 0.07 * Math.sin(pulseTime * 2.8)
           : 1;
-      const highlightMul = isSelected
-        ? 1.55
-        : isHovered
-          ? 1.35
-          : hasFocusFilter && isInFocusNeighborhood
-            ? 1.18
-            : hasFocusFilter
-              ? 0.65
-              : 1.0;
+
+      let highlightMul = 1.0;
+      if (isFocusedCenter || isSelected) highlightMul = 1.9;
+      else if (isHovered) highlightMul = 1.55;
+      else if (isDirect) highlightMul = 1.32;
+      else if (isSecond) highlightMul = 0.95;
+      else if (hasNoteFocus) highlightMul = 0.48;
+      else if (hasFolderFocus) highlightMul = isInSelectedFolder ? 1.35 : 0.55;
 
       // 1. Crisp Star Core
       dummy.position.copy(cur);
@@ -242,50 +454,85 @@ export function NoteConstellations({
       coreMesh.setMatrixAt(i, dummy.matrix);
 
       colorScratch.copy(starColors.get(note.id)!);
-      if (isSelected || isHovered) {
-        colorScratch.lerp(whiteColor, 0.55);
-      } else if (hasFocusFilter && !isInFocusNeighborhood) {
-        colorScratch.lerp(mutedColor, 0.72);
+      if (isSelected || isFocusedCenter) {
+        colorScratch.lerp(warmAccentColor, 0.45).lerp(whiteColor, 0.45);
+      } else if (isHovered || isDirect || isInSelectedFolder) {
+        colorScratch.lerp(whiteColor, 0.42);
+      } else if (hasNoteFocus && !isSecond) {
+        colorScratch.lerp(mutedColor, 0.82);
+      } else if (hasFolderFocus && !isInSelectedFolder) {
+        colorScratch.lerp(mutedColor, 0.7);
       } else {
-        colorScratch.lerp(whiteColor, 0.22);
+        colorScratch.lerp(whiteColor, 0.25);
       }
       coreMesh.setColorAt(i, colorScratch);
 
-      // 2. Soft Camera-Facing Star Halo
+      // 2. Soft Camera-Facing Star Corona
       if (haloMesh) {
         dummy.position.copy(cur);
         dummy.quaternion.copy(camera.quaternion);
         const haloScale =
           lowPower || galaxyPreset === "minimal"
-            ? isSelected || isHovered
-              ? baseScale * 7.5
+            ? isSelected || isFocusedCenter || isHovered
+              ? baseScale * 7.0
               : 0.001
             : baseScale *
-              (isSelected
-                ? 15.5
+              (isFocusedCenter || isSelected
+                ? 15.0
                 : isHovered
-                  ? 12.0
-                  : hasFocusFilter && !isInFocusNeighborhood
-                    ? 2.8
-                    : 9.2) *
+                  ? 11.5
+                  : isDirect || isInSelectedFolder
+                    ? 8.8
+                    : hasNoteFocus && !isSecond
+                      ? 1.8
+                      : 6.8) *
               glowIntensity;
         dummy.scale.setScalar(haloScale);
         dummy.updateMatrix();
         haloMesh.setMatrixAt(i, dummy.matrix);
 
         colorScratch.copy(starColors.get(note.id)!);
-        if (hasFocusFilter && !isInFocusNeighborhood) {
-          colorScratch.multiplyScalar(0.18);
-        } else if (isSelected) {
-          colorScratch.lerp(whiteColor, 0.35);
+        if (isFocusedCenter || isSelected) {
+          colorScratch.lerp(warmAccentColor, 0.5);
+        } else if ((hasNoteFocus && !isDirect && !isSecond) || (hasFolderFocus && !isInSelectedFolder)) {
+          colorScratch.multiplyScalar(0.12);
         }
         haloMesh.setColorAt(i, colorScratch);
       }
 
-      // 3. Generous Invisible Raycast Hit Sphere
+      // 3. Solar-System Selection & Direct-Neighbor Outline Reticle Rings (up to 64 active rings)
+      if (
+        ringMesh &&
+        ringInstanceCount < 64 &&
+        (isSelected || isFocusedCenter || isHovered || isDirect)
+      ) {
+        dummy.position.copy(cur);
+        dummy.quaternion.copy(camera.quaternion);
+        const ringRadius =
+          isSelected || isFocusedCenter
+            ? Math.max(0.36, baseScale * 4.4)
+            : isHovered
+              ? Math.max(0.28, baseScale * 3.5)
+              : Math.max(0.23, baseScale * 2.85);
+        dummy.scale.setScalar(ringRadius);
+        dummy.updateMatrix();
+        ringMesh.setMatrixAt(ringInstanceCount, dummy.matrix);
+
+        if (isSelected || isFocusedCenter) {
+          colorScratch.copy(warmAccentColor);
+        } else if (isHovered) {
+          colorScratch.copy(whiteColor);
+        } else {
+          colorScratch.copy(navBlueColor).lerp(starColors.get(note.id)!, 0.35);
+        }
+        ringMesh.setColorAt(ringInstanceCount, colorScratch);
+        ringInstanceCount++;
+      }
+
+      // 4. Invisible Generous Raycast Hit Sphere
       dummy.position.copy(cur);
       dummy.quaternion.identity();
-      dummy.scale.setScalar(count > 250 ? 0.36 : 0.62);
+      dummy.scale.setScalar(count > 400 ? 0.34 : 0.6);
       dummy.updateMatrix();
       hitMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -298,73 +545,122 @@ export function NoteConstellations({
       if (haloMesh.instanceColor) haloMesh.instanceColor.needsUpdate = true;
     }
 
+    if (ringMesh) {
+      ringMesh.count = ringInstanceCount;
+      ringMesh.instanceMatrix.needsUpdate = true;
+      if (ringMesh.instanceColor) ringMesh.instanceColor.needsUpdate = true;
+    }
+
     hitMesh.instanceMatrix.needsUpdate = true;
 
-    // Update batched filament LineSegments
+    // Update Real Relationship Lines + Directional Arrow Chevrons on Active Selection/Hover
     const geo = lineBuffers;
-    if (activeEdges.length > 0) {
-      const posArr = geo.attributes.position.array;
-      const colArr = geo.attributes.color.array;
-      const anchor = focusedAnchorId ?? selectedNoteId;
+    const posArr = geo.attributes.position.array as Float32Array;
+    const colArr = geo.attributes.color.array as Float32Array;
+    let segIdx = 0;
 
-      for (let eIdx = 0; eIdx < activeEdges.length; eIdx++) {
-        const edge = activeEdges[eIdx];
-        const pA = posMap.get(edge.sourceId);
-        const pB = posMap.get(edge.targetId);
-        if (!pA || !pB) continue;
+    for (let eIdx = 0; eIdx < activeEdges.length; eIdx++) {
+      if (segIdx >= maxSegments) break;
+      const edge = activeEdges[eIdx];
+      const pA = posMap.get(edge.sourceId);
+      const pB = posMap.get(edge.targetId);
+      if (!pA || !pB) continue;
 
-        const base = eIdx * 6;
-        posArr[base] = pA.x;
-        posArr[base + 1] = pA.y;
-        posArr[base + 2] = pA.z;
-        posArr[base + 3] = pB.x;
-        posArr[base + 4] = pB.y;
-        posArr[base + 5] = pB.z;
+      const touchesInspect =
+        activeInspectId &&
+        (edge.sourceId === activeInspectId || edge.targetId === activeInspectId);
+      const bothInFocus =
+        hasNoteFocus &&
+        focusedNeighborIds.has(edge.sourceId) &&
+        focusedNeighborIds.has(edge.targetId);
 
-        const colA = starColors.get(edge.sourceId)!;
-        const colB = starColors.get(edge.targetId)!;
-
-        const touchesAnchor =
-          anchor && (edge.sourceId === anchor || edge.targetId === anchor);
-        const bothInFocus =
-          hasFocusFilter &&
-          focusedNeighborIds.has(edge.sourceId) &&
-          focusedNeighborIds.has(edge.targetId);
-
-        let brightness =
-          edge.kind === "constellation"
-            ? mapMode === "black-hole"
-              ? 0.24
-              : 0.3
-            : mapMode === "graph"
-              ? 0.44
-              : 0.26;
-
-        if (hasFocusFilter) {
-          if (touchesAnchor) {
-            brightness = 0.95;
-          } else if (bothInFocus) {
-            brightness = 0.42;
-          } else {
-            brightness = 0.05;
-          }
-        }
-
-        colorScratch.copy(colA);
-        if (touchesAnchor) colorScratch.lerp(whiteColor, 0.38);
-        colorScratch.multiplyScalar(brightness);
-        colArr[base] = colorScratch.r;
-        colArr[base + 1] = colorScratch.g;
-        colArr[base + 2] = colorScratch.b;
-
-        colorScratch.copy(colB);
-        if (touchesAnchor) colorScratch.lerp(whiteColor, 0.38);
-        colorScratch.multiplyScalar(brightness);
-        colArr[base + 3] = colorScratch.r;
-        colArr[base + 4] = colorScratch.g;
-        colArr[base + 5] = colorScratch.b;
+      let brightness = mapMode === "graph" ? 0.22 : 0.55;
+      if (hasNoteFocus || hoveredNoteId) {
+        if (touchesInspect) brightness = 0.88;
+        else if (bothInFocus) brightness = 0.28;
+        else brightness = 0.035;
       }
 
+      const colA = starColors.get(edge.sourceId)!;
+      const colB = starColors.get(edge.targetId)!;
+
+      const base = segIdx * 6;
+      posArr[base] = pA.x;
+      posArr[base + 1] = pA.y;
+      posArr[base + 2] = pA.z;
+      posArr[base + 3] = pB.x;
+      posArr[base + 4] = pB.y;
+      posArr[base + 5] = pB.z;
+
+      colorScratch.copy(colA);
+      if (touchesInspect) colorScratch.lerp(warmAccentColor, 0.42);
+      colorScratch.multiplyScalar(brightness);
+      colArr[base] = colorScratch.r;
+      colArr[base + 1] = colorScratch.g;
+      colArr[base + 2] = colorScratch.b;
+
+      colorScratch.copy(colB);
+      if (touchesInspect) colorScratch.lerp(warmAccentColor, 0.42);
+      colorScratch.multiplyScalar(brightness);
+      colArr[base + 3] = colorScratch.r;
+      colArr[base + 4] = colorScratch.g;
+      colArr[base + 5] = colorScratch.b;
+      segIdx++;
+
+      // Add subtle directional chevron ticks on hovered/selected/focused links
+      if (touchesInspect && segIdx + 4 + (activeEdges.length - eIdx - 1) <= maxSegments) {
+        const appendChevron = (from: THREE.Vector3, to: THREE.Vector3) => {
+          dirVecScratch.subVectors(to, from);
+          const len = dirVecScratch.length();
+          if (len < 0.8) return;
+          dirVecScratch.divideScalar(len);
+
+          // Tip sits 66% from source toward target
+          const tipX = from.x + (to.x - from.x) * 0.66;
+          const tipY = from.y + (to.y - from.y) * 0.66;
+          const tipZ = from.z + (to.z - from.z) * 0.66;
+
+          camVecScratch.subVectors(camera.position, to).normalize();
+          perpScratch.crossVectors(dirVecScratch, camVecScratch).normalize();
+
+          const wingBack = Math.min(0.32, len * 0.08);
+          const wingSpread = wingBack * 0.52;
+
+          for (const sign of [-1, 1]) {
+            if (segIdx >= maxSegments) break;
+            const b = segIdx * 6;
+            posArr[b] = tipX;
+            posArr[b + 1] = tipY;
+            posArr[b + 2] = tipZ;
+            posArr[b + 3] =
+              tipX - dirVecScratch.x * wingBack + perpScratch.x * wingSpread * sign;
+            posArr[b + 4] =
+              tipY - dirVecScratch.y * wingBack + perpScratch.y * wingSpread * sign;
+            posArr[b + 5] =
+              tipZ - dirVecScratch.z * wingBack + perpScratch.z * wingSpread * sign;
+
+            colorScratch.copy(warmAccentColor).multiplyScalar(0.9);
+            colArr[b] = colorScratch.r;
+            colArr[b + 1] = colorScratch.g;
+            colArr[b + 2] = colorScratch.b;
+            colArr[b + 3] = colorScratch.r * 0.6;
+            colArr[b + 4] = colorScratch.g * 0.6;
+            colArr[b + 5] = colorScratch.b * 0.6;
+            segIdx++;
+          }
+        };
+
+        if (directedLinkSet.has(`${edge.sourceId}=>${edge.targetId}`)) {
+          appendChevron(pA, pB);
+        }
+        if (directedLinkSet.has(`${edge.targetId}=>${edge.sourceId}`)) {
+          appendChevron(pB, pA);
+        }
+      }
+    }
+
+    geo.setDrawRange(0, segIdx * 2);
+    if (segIdx > 0) {
       geo.attributes.position.needsUpdate = true;
       geo.attributes.color.needsUpdate = true;
     }
@@ -372,7 +668,7 @@ export function NoteConstellations({
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
-    if (e.instanceId === undefined) return;
+    if (wasDraggedRef.current || e.instanceId === undefined) return;
     const hit = notes[e.instanceId];
     if (hit) {
       document.body.style.cursor = "pointer";
@@ -389,14 +685,17 @@ export function NoteConstellations({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (e.instanceId === undefined) return;
+    // Critical contract: dragging to orbit must never accidentally select or open a note
+    if (wasDraggedRef.current || e.instanceId === undefined) return;
     const hit = notes[e.instanceId];
-    if (hit) {
-      if (e.detail >= 2) {
-        onOpenNote(hit.id);
-      } else {
-        onSelectNote(hit.id);
-      }
+    if (!hit) return;
+
+    if (e.detail >= 2) {
+      // Double-click focuses and smoothly moves camera to the object
+      onFocusOrDoubleClickNote(hit.id);
+    } else {
+      // Single-click selects and updates inspector WITHOUT moving camera
+      onSelectNote(hit.id);
     }
   };
 
@@ -409,17 +708,24 @@ export function NoteConstellations({
 
   return (
     <group>
-      {/* Batched Connection Filaments */}
+      {/* Muted Orbital Paths & Solar-System Guides */}
+      <OrbitalGuidesLayer
+        rings={targetLayout.orbitalRings}
+        activeFolder={activeFolderHighlight}
+        visible={showOrbitalGuides}
+      />
+
+      {/* Real Markdown Relationship Filaments + Directional Chevrons */}
       <lineSegments
         geometry={lineBuffers}
         frustumCulled={false}
         raycast={() => null}
-        renderOrder={1}
+        renderOrder={2}
       >
         <lineBasicMaterial
           vertexColors
           transparent
-          opacity={0.92}
+          opacity={0.94}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
@@ -456,6 +762,23 @@ export function NoteConstellations({
         />
       </instancedMesh>
 
+      {/* Crisp Selection & Direct-Neighbor Reticle Outline Rings */}
+      <instancedMesh
+        ref={ringMeshRef}
+        args={[reticleGeo, undefined, 64]}
+        frustumCulled={false}
+        raycast={() => null}
+        renderOrder={5}
+      >
+        <meshBasicMaterial
+          transparent
+          opacity={0.88}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </instancedMesh>
+
       {/* Invisible Generous Raycast Hit Targets */}
       <instancedMesh
         key={`hits-${notes.length}`}
@@ -469,8 +792,8 @@ export function NoteConstellations({
         <meshBasicMaterial visible={false} />
       </instancedMesh>
 
-      {/* Unresolved Missing WikiLink Ghost Wireframes */}
-      {mapMode !== "black-hole" &&
+      {/* Unresolved Missing WikiLink Ghost Wireframes (in Graph mode) */}
+      {mapMode === "graph" &&
         visibleUnresolved.map((ghost) => {
           const gPos = targetLayout.unresolvedPositions[ghost.id] ?? [0, -5, 0];
           const refPos =
@@ -479,12 +802,12 @@ export function NoteConstellations({
             <group key={ghost.id}>
               <GhostLine from={refPos} to={gPos} />
               <mesh position={gPos} raycast={() => null}>
-                <octahedronGeometry args={[0.14, 0]} />
+                <octahedronGeometry args={[0.13, 0]} />
                 <meshBasicMaterial
-                  color="#FC92B5"
+                  color="#F595B4"
                   wireframe
                   transparent
-                  opacity={0.75}
+                  opacity={0.72}
                 />
               </mesh>
             </group>
@@ -505,7 +828,7 @@ function GhostLine({ from, to }: { from: number[]; to: number[] }) {
   useEffect(() => () => geometry.dispose(), [geometry]);
   return (
     <lineSegments geometry={geometry} raycast={() => null}>
-      <lineBasicMaterial color="#FC92B5" transparent opacity={0.35} />
+      <lineBasicMaterial color="#F595B4" transparent opacity={0.3} />
     </lineSegments>
   );
 }

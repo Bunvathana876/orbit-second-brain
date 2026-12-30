@@ -30,6 +30,7 @@ const UniverseCanvas = dynamic(
 export function OrbitWorkspace() {
   const { preferences, selectedNote, webgl, drawerOpen } = useOrbit();
   const [narrow, setNarrow] = useState(false);
+
   useEffect(() => {
     const viewport = window.matchMedia("(max-width: 1023px)");
     const sync = () => setNarrow(viewport.matches);
@@ -37,14 +38,13 @@ export function OrbitWorkspace() {
     viewport.addEventListener("change", sync);
     return () => viewport.removeEventListener("change", sync);
   }, []);
+
   const covered = drawerOpen && (narrow || preferences.fullWidthReader);
 
-
-  // Keep browser document title informative as active view or note changes
   useEffect(() => {
     const modeTitle =
       preferences.mapMode === "black-hole"
-        ? "Black hole"
+        ? "Black Hole"
         : preferences.mapMode === "galaxy"
           ? "Galaxy"
           : "Graph";
@@ -55,9 +55,7 @@ export function OrbitWorkspace() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-orbit-void text-orbit-text">
-      <Sidebar inert={covered} />
-
-      {/* Main Cosmic Canvas + Floating HUD */}
+      {/* Edge-to-Edge Cosmic Workspace + Floating Midnight Controls */}
       <main
         id="orbit-main"
         inert={covered}
@@ -68,10 +66,16 @@ export function OrbitWorkspace() {
           Orbit Second Brain — {preferences.mapMode} workspace
         </h1>
 
+        {/* Floating Top Strip, Right Inspector & Bottom Controls */}
         <MapHud />
+
+        {/* Floating Collapsible Left Navigator */}
+        <Sidebar inert={covered} />
+
+        {/* Floating View & Graphics Popover */}
         <CustomizePanel />
 
-        {/* Keep UniverseCanvas mounted when toggling NoteDrawer so camera & selected star are preserved */}
+        {/* Persistent Edge-to-Edge 3D WebGL Universe */}
         <div
           className={
             preferences.listViewFallback ? "hidden" : "h-full w-full"
@@ -83,7 +87,7 @@ export function OrbitWorkspace() {
         {preferences.listViewFallback && <ListViewFallback />}
       </main>
 
-      {/* Right Reading & Markdown Editing Drawer */}
+      {/* Docked / Full-Width Markdown Reader & Editor */}
       <NoteDrawer />
 
       {/* Native <dialog> Modals */}

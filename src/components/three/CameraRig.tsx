@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
-import { MapMode } from "@/types/orbit";
+import { CameraPose, MapMode, SceneCameraPreset } from "@/types/orbit";
 import { Vec3Tuple } from "@/lib/spatial/layouts";
 
 interface CameraRigProps {
@@ -13,153 +13,344 @@ interface CameraRigProps {
   autoOrbit: boolean;
   paused: boolean;
   lowPower: boolean;
-  focusPosition: Vec3Tuple | null;
+  inspectorOpen: boolean;
+  navigatorVisible: boolean;
+  focusTargetPosition: Vec3Tuple | null;
+  focusTransitionSeq: number;
+  focusDistance?: number;
   recenterSignal: number;
   zoomDeltaSignal: { seq: number; delta: number };
+  cameraPresetSignal: { seq: number; preset: SceneCameraPreset };
+  restorePoseSignal: { seq: number; pose: CameraPose | null };
+  liveCameraPoseRef: React.MutableRefObject<CameraPose>;
 }
 
-const DEFAULT_CAMERA_BY_MODE: Record<
-  MapMode,
-  { pos: Vec3Tuple; target: Vec3Tuple }
-> = {
-  "black-hole": { pos: [0, 4.2, 29.5], target: [0, 0, 0] },
-  galaxy: { pos: [0, 3.2, 27.5], target: [0, 0, 0] },
-  graph: { pos: [0, 4.5, 33.5], target: [0, 0, 0] },
+export const DEFAULT_CAMERA_BY_MODE: Record<MapMode, CameraPose> = {
+  // Low, slightly tilted Gargantua framing: disc ~72% scene width, shadow ~21% shorter dimension
+  "black-hole": { position: [0, 3.15, 21.8], target: [0, 0, 0] },
+  // Tilted Milky Way spiral view filling ~78% scene width
+  galaxy: { position: [0, 9.3, 34.4], target: [0, 0, 0] },
+  // Calm Solar-System ecliptic graph overview
+  graph: { position: [0, 7.6, 22.8], target: [0, 0, 0] },
 };
+
+function getCameraPresetPose(
+  mode: MapMode,
+  preset: SceneCameraPreset
+): CameraPose {
+  if (mode === "black-hole") {
+    switch (preset) {
+      case "edge-on":
+        return { position: [0, 0.34, 21.9], target: [0, 0, 0] };
+      case "overhead":
+        return { position: [0, 23.2, 0.55], target: [0, 0, 0] };
+      case "close":
+        return { position: [-2.4, 1.65, 11.4], target: [-0.4, 0.05, 0] };
+      case "tilted":
+      default:
+        return DEFAULT_CAMERA_BY_MODE["black-hole"];
+    }
+  }
+
+  if (mode === "galaxy") {
+    // Matches exact tilted galactic north pole N = (0.1777, 0.8908, 0.4176) of GALAXY_TILT_EULER = [0.46, 0.12, -0.18]
+    switch (preset) {
+      case "edge-on":
+        // Exact 0-degree equatorial alignment orthogonal to N: reveals 3D core bulge & dark dust rift!
+        return { position: [0, -13.6, 29.0], target: [0, 0, 0] };
+      case "overhead":
+        // Face-on straight down galactic spin axis N
+        return { position: [6.7, 33.6, 15.7], target: [0, 0, 0] };
+      case "close":
+        return { position: [0, 4.4, 11.8], target: [0, 0, 0] };
+      case "tilted":
+      default:
+        return DEFAULT_CAMERA_BY_MODE.galaxy;
+    }
+  }
+
+  // Graph mode
+  switch (preset) {
+    case "edge-on":
+      return { position: [0, 0.95, 21.5], target: [0, 0, 0] };
+    case "overhead":
+      return { position: [0, 24.0, 0.6], target: [0, 0, 0] };
+    case "close":
+      return { position: [0, 4.4, 12.6], target: [0, 0, 0] };
+    case "tilted":
+    default:
+      return DEFAULT_CAMERA_BY_MODE.graph;
+  }
+}
+
+interface ActiveTransition {
+  fromPos: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toPos: THREE.Vector3;
+  toTarget: THREE.Vector3;
+  elapsed: number;
+  duration: number;
+}
 
 export function CameraRig({
   mapMode,
   autoOrbit,
   paused,
   lowPower,
-  focusPosition,
+  inspectorOpen,
+  navigatorVisible,
+  focusTargetPosition,
+  focusTransitionSeq,
+  focusDistance = 10.2,
   recenterSignal,
   zoomDeltaSignal,
+  cameraPresetSignal,
+  restorePoseSignal,
+  liveCameraPoseRef,
 }: CameraRigProps) {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
+  const framingOffset = useRef(0);
+  const controlsRef = useRef<OrbitControlsImpl>(null);
+
+  const transitionRef = useRef<ActiveTransition | null>(null);
+  const isUserInteractingRef = useRef(false);
+  const prevModeRef = useRef<MapMode>(mapMode);
+  const perModeMemoryRef = useRef<Partial<Record<MapMode, CameraPose>>>({});
+  const lastRecenterSeqRef = useRef(0);
+  const lastPresetSeqRef = useRef(0);
+  const lastRestoreSeqRef = useRef(0);
+  const lastZoomSeqRef = useRef(0);
+
   useEffect(() => {
     if (size.width && size.height) {
-      camera.zoom = Math.min(1, size.width / size.height / 1.15);
+      camera.zoom = Math.min(1, size.width / size.height / (size.width < 640 ? 1.5 : 1.15));
       camera.updateProjectionMatrix();
     }
   }, [camera, size.width, size.height]);
-  const controlsRef = useRef<OrbitControlsImpl>(null);
 
-  const desiredTargetRef = useRef<THREE.Vector3 | null>(null);
-  const desiredCamPosRef = useRef<THREE.Vector3 | null>(null);
-  const isUserInteractingRef = useRef(false);
-  const prevModeRef = useRef<MapMode>(mapMode);
+  const startTransition = useCallback(
+    (toPos: Vec3Tuple, toTarget: Vec3Tuple, durationSec = 0.74) => {
+      const currentTarget = controlsRef.current
+        ? controlsRef.current.target.clone()
+        : new THREE.Vector3(0, 0, 0);
+      transitionRef.current = {
+        fromPos: camera.position.clone(),
+        fromTarget: currentTarget,
+        toPos: new THREE.Vector3(toPos[0], toPos[1], toPos[2]),
+        toTarget: new THREE.Vector3(toTarget[0], toTarget[1], toTarget[2]),
+        elapsed: 0,
+        duration: durationSec,
+      };
+    },
+    [camera]
+  );
 
-  // Smoothly frame a focused star or constellation cluster when requested,
-  // while preserving camera state when simply opening/closing the editor drawer.
+  // Interrupt active camera transition immediately on wheel / trackpad pinch
   useEffect(() => {
-    if (!focusPosition) return;
-    const target = new THREE.Vector3(
-      focusPosition[0],
-      focusPosition[1],
-      focusPosition[2]
-    );
-    desiredTargetRef.current = target;
+    const dom = gl.domElement;
+    const cancelOnWheel = () => {
+      transitionRef.current = null;
+    };
+    dom.addEventListener("wheel", cancelOnWheel, { passive: true });
+    return () => dom.removeEventListener("wheel", cancelOnWheel);
+  }, [gl]);
 
-    const currentOffset = camera.position
-      .clone()
-      .sub(controlsRef.current?.target ?? new THREE.Vector3());
-    if (currentOffset.lengthSq() < 0.01) {
-      currentOffset.set(0, 2.5, 11);
-    } else {
-      currentOffset.normalize().multiplyScalar(11.5);
-    }
-    desiredCamPosRef.current = target.clone().add(currentOffset);
-  }, [camera, focusPosition]);
-
-  // Reset camera cleanly on Recenter button click
+  // Preserve per-mode camera states across mode changes (short eased transition, no flash/jump)
   useEffect(() => {
-    if (recenterSignal === 0) return;
-    const preset = DEFAULT_CAMERA_BY_MODE[mapMode];
-    desiredTargetRef.current = new THREE.Vector3(...preset.target);
-    desiredCamPosRef.current = new THREE.Vector3(...preset.pos);
-  }, [mapMode, recenterSignal]);
+    const prev = prevModeRef.current;
+    if (prev === mapMode) return;
 
-  // Gentle re-framing only when switching top-level mapMode if deeply zoomed into an outer cluster
-  useEffect(() => {
-    if (prevModeRef.current === mapMode) return;
+    // Save pose from the mode we are leaving
+    const curTarget = controlsRef.current?.target;
+    perModeMemoryRef.current[prev] = {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: curTarget ? [curTarget.x, curTarget.y, curTarget.z] : [0, 0, 0],
+    };
+
     prevModeRef.current = mapMode;
-    const preset = DEFAULT_CAMERA_BY_MODE[mapMode];
-    desiredTargetRef.current = new THREE.Vector3(...preset.target);
-    desiredCamPosRef.current = new THREE.Vector3(...preset.pos);
-  }, [mapMode]);
+    const remembered =
+      perModeMemoryRef.current[mapMode] ?? DEFAULT_CAMERA_BY_MODE[mapMode];
+    startTransition(remembered.position, remembered.target, 0.62);
+  }, [camera, mapMode, startTransition]);
+
+  // Explicit Focus transition (~740ms) — never triggered on plain single-click selection!
+  useEffect(() => {
+    if (focusTransitionSeq === 0 || !focusTargetPosition) return;
+    const targetVec = new THREE.Vector3(
+      focusTargetPosition[0],
+      focusTargetPosition[1],
+      focusTargetPosition[2]
+    );
+
+    if (mapMode === "graph" && targetVec.lengthSq() < 0.01) {
+      // Focused Solar-System Orrery centered at [0, 0, 0]
+      const offsetRight = inspectorOpen && size.width >= 1024 ? 0.85 : 0;
+      startTransition(
+        [offsetRight, focusDistance * 0.54, focusDistance * 0.842],
+        [offsetRight, 0, 0],
+        0.75
+      );
+      return;
+    }
+
+    const curTarget = controlsRef.current?.target ?? new THREE.Vector3();
+    const viewOffset = camera.position.clone().sub(curTarget);
+    if (viewOffset.lengthSq() < 0.01) {
+      viewOffset.set(0, 2.4, focusDistance);
+    } else {
+      viewOffset.normalize().multiplyScalar(focusDistance);
+      // Keep gently elevated so accretion/galaxy depth stays legible
+      if (Math.abs(viewOffset.y) < 1.1) viewOffset.y = 1.6;
+    }
+
+    // Offset slightly right when Right Inspector is open on desktop so focused object sits clear of inspector
+    if (inspectorOpen && size.width >= 1024) {
+      const rightDir = new THREE.Vector3()
+        .crossVectors(new THREE.Vector3(0, 1, 0), viewOffset)
+        .normalize();
+      targetVec.addScaledVector(rightDir, 1.05);
+    }
+
+    const destPos = targetVec.clone().add(viewOffset);
+    startTransition(
+      [destPos.x, destPos.y, destPos.z],
+      [targetVec.x, targetVec.y, targetVec.z],
+      0.75
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTransitionSeq]);
+
+  // Overview / Recenter signal (strictly guarded by sequence increment so mode switches don't re-fire old signals!)
+  useEffect(() => {
+    if (recenterSignal === 0 || recenterSignal === lastRecenterSeqRef.current) return;
+    lastRecenterSeqRef.current = recenterSignal;
+    const def = DEFAULT_CAMERA_BY_MODE[mapMode];
+    perModeMemoryRef.current[mapMode] = def;
+    startTransition(def.position, def.target, 0.68);
+  }, [mapMode, recenterSignal, startTransition]);
+
+  // View Camera Presets (Tilted, Edge-on, Overhead, Close)
+  useEffect(() => {
+    if (
+      cameraPresetSignal.seq === 0 ||
+      cameraPresetSignal.seq === lastPresetSeqRef.current
+    )
+      return;
+    lastPresetSeqRef.current = cameraPresetSignal.seq;
+    const pose = getCameraPresetPose(mapMode, cameraPresetSignal.preset);
+    perModeMemoryRef.current[mapMode] = pose;
+    startTransition(pose.position, pose.target, 0.72);
+  }, [cameraPresetSignal, mapMode, startTransition]);
+
+  // Exact Back History Restore
+  useEffect(() => {
+    if (
+      restorePoseSignal.seq === 0 ||
+      restorePoseSignal.seq === lastRestoreSeqRef.current ||
+      !restorePoseSignal.pose
+    )
+      return;
+    lastRestoreSeqRef.current = restorePoseSignal.seq;
+    const { position, target } = restorePoseSignal.pose;
+    perModeMemoryRef.current[mapMode] = restorePoseSignal.pose;
+    startTransition(position, target, 0.68);
+  }, [mapMode, restorePoseSignal, startTransition]);
 
   // Zoom +/- HUD buttons
   useEffect(() => {
-    if (zoomDeltaSignal.seq === 0) return;
+    if (
+      zoomDeltaSignal.seq === 0 ||
+      zoomDeltaSignal.seq === lastZoomSeqRef.current
+    )
+      return;
+    lastZoomSeqRef.current = zoomDeltaSignal.seq;
     const controls = controlsRef.current;
     if (!controls) return;
     const target = controls.target;
     const dir = camera.position.clone().sub(target);
     const curLen = dir.length();
     const factor = zoomDeltaSignal.delta > 0 ? 0.78 : 1.26;
-    const nextLen = THREE.MathUtils.clamp(curLen * factor, 4.5, 58);
+    const nextLen = THREE.MathUtils.clamp(curLen * factor, 2.6, 62);
     dir.normalize().multiplyScalar(nextLen);
-    desiredTargetRef.current = target.clone();
-    desiredCamPosRef.current = target.clone().add(dir);
-  }, [camera, zoomDeltaSignal]);
+    const dest = target.clone().add(dir);
+    startTransition(
+      [dest.x, dest.y, dest.z],
+      [target.x, target.y, target.z],
+      0.38
+    );
+  }, [camera, startTransition, zoomDeltaSignal]);
 
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
 
-    if (
-      !isUserInteractingRef.current &&
-      (desiredTargetRef.current || desiredCamPosRef.current)
-    ) {
-      if (desiredTargetRef.current) {
-        controls.target.lerp(
-          desiredTargetRef.current,
-          1 - Math.exp(-5.5 * delta)
-        );
-        if (controls.target.distanceTo(desiredTargetRef.current) < 0.03) {
-          controls.target.copy(desiredTargetRef.current);
-          desiredTargetRef.current = null;
-        }
-      }
-
-      if (desiredCamPosRef.current) {
-        camera.position.lerp(
-          desiredCamPosRef.current,
-          1 - Math.exp(-5.0 * delta)
-        );
-        if (camera.position.distanceTo(desiredCamPosRef.current) < 0.05) {
-          camera.position.copy(desiredCamPosRef.current);
-          desiredCamPosRef.current = null;
-        }
+    // Center the disc in the space beside the navigator. Selection never shifts it.
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const sheetOffset = size.width < 640 && size.height > size.width ? size.height * 0.15 : 0;
+      const offset = navigatorVisible && size.width >= 1024 && mapMode !== "graph" ? 92 : 0;
+      const next = THREE.MathUtils.damp(framingOffset.current, offset, 10, delta);
+      framingOffset.current = Math.abs(offset - next) < 0.1 ? offset : next;
+      if (
+        camera.view?.offsetX !== -framingOffset.current ||
+        camera.view.offsetY !== sheetOffset ||
+        camera.view.width !== size.width ||
+        camera.view.height !== size.height
+      ) {
+        camera.setViewOffset(size.width, size.height, -framingOffset.current, sheetOffset, size.width, size.height);
       }
     }
 
+    const tr = transitionRef.current;
+    if (!isUserInteractingRef.current && tr) {
+      tr.elapsed += Math.min(delta, 0.06);
+      const u = Math.min(1, tr.elapsed / Math.max(0.1, tr.duration));
+      // Smooth cubic ease-in-out / ease-out blend
+      const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+
+      camera.position.lerpVectors(tr.fromPos, tr.toPos, ease);
+      controls.target.lerpVectors(tr.fromTarget, tr.toTarget, ease);
+
+      if (u >= 1) {
+        camera.position.copy(tr.toPos);
+        controls.target.copy(tr.toTarget);
+        transitionRef.current = null;
+      }
+    }
+
+    // Limit ambient rotation speed so stars remain effortless to click (0 in Graph mode!)
     controls.autoRotate =
       autoOrbit &&
+      mapMode !== "graph" &&
       !paused &&
       !lowPower &&
       !isUserInteractingRef.current &&
-      !desiredCamPosRef.current &&
-      !desiredTargetRef.current;
-  }, -2); // Set the target before drei updates controls at priority -1.
+      !transitionRef.current;
+
+    // Record live camera pose for Back history snapshots without React state updates
+    liveCameraPoseRef.current.position[0] = camera.position.x;
+    liveCameraPoseRef.current.position[1] = camera.position.y;
+    liveCameraPoseRef.current.position[2] = camera.position.z;
+    liveCameraPoseRef.current.target[0] = controls.target.x;
+    liveCameraPoseRef.current.target[1] = controls.target.y;
+    liveCameraPoseRef.current.target[2] = controls.target.z;
+  }, -2);
 
   return (
     <OrbitControls
       ref={controlsRef}
       makeDefault
       enableDamping
-      dampingFactor={paused ? 0.4 : 0.065}
-      rotateSpeed={0.68}
-      zoomSpeed={0.85}
-      panSpeed={0.7}
-      minDistance={4.2}
-      maxDistance={60}
-      autoRotateSpeed={mapMode === "black-hole" ? 0.28 : 0.36}
+      dampingFactor={paused ? 0.38 : 0.072}
+      rotateSpeed={0.65}
+      zoomSpeed={0.82}
+      panSpeed={0.72}
+      screenSpacePanning
+      minDistance={2.5}
+      maxDistance={64}
+      autoRotateSpeed={mapMode === "black-hole" ? 0.16 : 0.12}
       onStart={() => {
         isUserInteractingRef.current = true;
-        desiredCamPosRef.current = null;
-        desiredTargetRef.current = null;
+        transitionRef.current = null;
       }}
       onEnd={() => {
         isUserInteractingRef.current = false;

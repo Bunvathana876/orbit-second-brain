@@ -14,7 +14,16 @@ import {
   updateVaultIndex,
 } from "../src/lib/markdown/parser.ts";
 import { searchNotes } from "../src/lib/markdown/search.ts";
-import { computeSpatialLayout } from "../src/lib/spatial/layouts.ts";
+import {
+  computeGraphNeighborhood,
+  computeSpatialLayout,
+  popViewHistory,
+  pushViewHistory,
+} from "../src/lib/spatial/layouts.ts";
+import {
+  DEMO_VAULT_NOTES,
+  generateBenchmarkNotes,
+} from "../src/lib/vault/demoVaultData.ts";
 
 function setup(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "orbit-test-"));
@@ -498,4 +507,299 @@ test("browser demo reports failed persistence without claiming a successful edit
   assert.equal((await repo.getNote(note.id)).rawContent, note.rawContent);
   await assert.rejects(repo.toggleFavorite(note.id), /quota/);
   await assert.rejects(repo.savePreferences({ paused: true }), /quota/);
+});
+
+test("phase 3.5 graph neighborhoods: isolated, single link, cycles, ambiguous titles and hubs", () => {
+  const notes = [
+    {
+      id: "Projects/Hub.md",
+      path: "Projects/Hub.md",
+      folder: "Projects",
+      title: "Hub",
+      rawContent: "# Hub\n[[CycleA]] [[Leaf1]] [[Leaf2]] [[Dup]]",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Projects/CycleA.md",
+      path: "Projects/CycleA.md",
+      folder: "Projects",
+      title: "CycleA",
+      rawContent: "# CycleA\n[[CycleB]]",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Projects/CycleB.md",
+      path: "Projects/CycleB.md",
+      folder: "Projects",
+      title: "CycleB",
+      rawContent: "# CycleB\n[[CycleC]]",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Projects/CycleC.md",
+      path: "Projects/CycleC.md",
+      folder: "Projects",
+      title: "CycleC",
+      rawContent: "# CycleC\n[[CycleA]]",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Development/Leaf1.md",
+      path: "Development/Leaf1.md",
+      folder: "Development",
+      title: "Leaf1",
+      rawContent: "# Leaf1\n[[SecondHop]]",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Development/Leaf2.md",
+      path: "Development/Leaf2.md",
+      folder: "Development",
+      title: "Leaf2",
+      rawContent: "# Leaf2",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Development/SecondHop.md",
+      path: "Development/SecondHop.md",
+      folder: "Development",
+      title: "SecondHop",
+      rawContent: "# SecondHop",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Resources/Dup.md",
+      path: "Resources/Dup.md",
+      folder: "Resources",
+      title: "Dup",
+      rawContent: "# Dup A",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "University/Dup.md",
+      path: "University/Dup.md",
+      folder: "University",
+      title: "Dup",
+      rawContent: "# Dup B",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+    {
+      id: "Journal/Isolated.md",
+      path: "Journal/Isolated.md",
+      folder: "Journal",
+      title: "Isolated",
+      rawContent: "# Isolated\nNo outgoing or incoming links.",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      isDemo: true,
+    },
+  ];
+
+  const index = buildVaultIndex(notes);
+  const validIds = new Set(index.notes.map((n) => n.id));
+
+  // 1. Isolated note has 0 direct and 0 second-degree neighbors
+  const isolated = computeGraphNeighborhood("Journal/Isolated.md", validIds, index.edges);
+  assert.equal(isolated.directIds.length, 0);
+  assert.equal(isolated.secondIds.length, 0);
+
+  // 2. Single-link leaf (SecondHop <- Leaf1 <- Hub)
+  const singleLink = computeGraphNeighborhood("Development/SecondHop.md", validIds, index.edges);
+  assert.deepEqual(singleLink.directIds, ["Development/Leaf1.md"]);
+  assert.deepEqual(singleLink.secondIds, ["Projects/Hub.md"]);
+
+  // 3. Hub with ambiguous [[Dup]]: ambiguous links must NEVER fabricate graph edges
+  const hub = computeGraphNeighborhood("Projects/Hub.md", validIds, index.edges);
+  assert.deepEqual(hub.directIds, [
+    "Development/Leaf1.md",
+    "Development/Leaf2.md",
+    "Projects/CycleA.md",
+  ]);
+  assert.ok(!hub.directIds.includes("Resources/Dup.md"));
+  assert.ok(!hub.directIds.includes("University/Dup.md"));
+  assert.deepEqual(hub.secondIds, [
+    "Development/SecondHop.md",
+    "Projects/CycleB.md",
+    "Projects/CycleC.md",
+  ]);
+
+  // 4. Cycle A -> B -> C -> A: center and 1st-degree nodes never leak into 2nd-degree
+  const cycle = computeGraphNeighborhood("Projects/CycleA.md", validIds, index.edges);
+  assert.deepEqual(cycle.directIds, [
+    "Projects/CycleB.md",
+    "Projects/CycleC.md",
+    "Projects/Hub.md",
+  ]);
+  for (const id of cycle.directIds) {
+    assert.ok(!cycle.secondIds.includes(id));
+  }
+  assert.ok(!cycle.secondIds.includes("Projects/CycleA.md"));
+});
+
+test("phase 3.5 deterministic spatial layouts, solar-system roles and zero decorative leakage", () => {
+  const demoIndex = buildVaultIndex(DEMO_VAULT_NOTES);
+  assert.equal(demoIndex.notes.length, 22);
+
+  for (const mode of ["black-hole", "galaxy", "graph"]) {
+    const first = computeSpatialLayout(
+      mode,
+      "galaxy",
+      demoIndex.notes,
+      demoIndex.edges,
+      demoIndex.unresolvedNodes
+    );
+    const second = computeSpatialLayout(
+      mode,
+      "galaxy",
+      [...demoIndex.notes],
+      [...demoIndex.edges],
+      demoIndex.unresolvedNodes
+    );
+    assert.equal(
+      Object.keys(first.notePositions).length,
+      demoIndex.notes.length,
+      `Mode ${mode} must emit exact real note count without decorative stars`
+    );
+    assert.deepEqual(first.notePositions, second.notePositions);
+
+    if (mode === "black-hole") {
+      for (const [id, pos] of Object.entries(first.notePositions)) {
+        const radial = Math.hypot(pos[0], pos[1], pos[2]);
+        assert.ok(
+          radial > 6.5,
+          `Black Hole note ${id} must orbit outside central shadow (got r=${radial})`
+        );
+      }
+    }
+  }
+
+  // Focused Solar-System Orrery on NovaChat
+  const novaId = "Projects/NovaChat.md";
+  const focused = computeSpatialLayout(
+    "graph",
+    "galaxy",
+    demoIndex.notes,
+    demoIndex.edges,
+    demoIndex.unresolvedNodes,
+    { focusedNoteId: novaId, neighborDepth: 2 }
+  );
+  assert.deepEqual(focused.notePositions[novaId], [0, 0, 0]);
+  assert.equal(focused.nodeRoles[novaId], "center");
+
+  const demoValidIds = new Set(demoIndex.notes.map((n) => n.id));
+  const novaNeighborhood = computeGraphNeighborhood(novaId, demoValidIds, demoIndex.edges);
+  assert.ok(novaNeighborhood.directIds.includes("Development/WebSockets.md"));
+  for (const d1 of novaNeighborhood.directIds) {
+    assert.equal(focused.nodeRoles[d1], "direct");
+    const r1 = Math.hypot(...focused.notePositions[d1]);
+    assert.ok(r1 > 4.5 && r1 < 9.2, `Direct neighbor ${d1} on inner orbit (r=${r1})`);
+  }
+  for (const d2 of novaNeighborhood.secondIds) {
+    assert.equal(focused.nodeRoles[d2], "second");
+    const r2 = Math.hypot(...focused.notePositions[d2]);
+    assert.ok(r2 > 9.5 && r2 < 15.0, `Second neighbor ${d2} on outer orbit (r=${r2})`);
+  }
+
+  // Scale invariant: 1,000 and 10,000 benchmark generators keep exact real note counts
+  for (const count of [1000, 10000]) {
+    const bench = buildVaultIndex(generateBenchmarkNotes(count));
+    assert.equal(bench.notes.length, count);
+    const folderSum = Object.values(bench.folderCounts).reduce((a, b) => a + b, 0);
+    assert.equal(folderSum, count);
+  }
+});
+
+test("focused hub keeps 64 neighbors on stable orbits when input order changes", () => {
+  const notes = generateBenchmarkNotes(100).slice(0, 65);
+  const [hub, ...neighbors] = notes;
+  const edges = neighbors.map(({ id }) => ({
+    id,
+    kind: "wikilink",
+    sourceId: hub.id,
+    targetId: id,
+  }));
+  const focus = (items) =>
+    computeSpatialLayout("graph", "galaxy", items, edges, [], {
+      focusedNoteId: hub.id,
+      neighborDepth: 1,
+    });
+  const layout = focus(notes);
+  assert.deepEqual(layout.notePositions, focus(notes.toReversed()).notePositions);
+  assert.ok(layout.orbitalRings.length > 1);
+  assert.equal(new Set(Object.values(layout.notePositions).map(String)).size, 65);
+  for (const { id } of neighbors) assert.equal(layout.nodeRoles[id], "direct");
+});
+
+test("phase 3.5 view history Back stack restores exact node, camera pose, zoom and filters", async (t) => {
+  let stack = [];
+  const novaSnap = {
+    mapMode: "graph",
+    selectedNoteId: "Projects/NovaChat.md",
+    selectedFolder: null,
+    focusedAnchorId: "Projects/NovaChat.md",
+    focusedFolder: null,
+    cameraPose: {
+      position: [1.4, 3.8, 12.6],
+      target: [0, 0, 0],
+    },
+    neighborDepth: 2,
+    hiddenFolders: ["Journal"],
+    showOrphans: true,
+    showUnresolved: false,
+  };
+
+  stack = pushViewHistory(stack, novaSnap);
+  // Mutating original arrays after pushing must not corrupt stored snapshot
+  novaSnap.cameraPose.position[2] = 999;
+  novaSnap.hiddenFolders.push("Resources");
+
+  const webSocketsSnap = {
+    ...novaSnap,
+    selectedNoteId: "Development/WebSockets.md",
+    focusedAnchorId: "Development/WebSockets.md",
+    cameraPose: {
+      position: [-2.5, 4.1, 11.2],
+      target: [5.8, 0.2, -1.1],
+    },
+    hiddenFolders: ["Journal"],
+  };
+  stack = pushViewHistory(stack, webSocketsSnap);
+  assert.equal(stack.length, 2);
+
+  const step1 = popViewHistory(stack);
+  assert.equal(step1.entry.selectedNoteId, "Development/WebSockets.md");
+  assert.deepEqual(step1.entry.cameraPose.position, [-2.5, 4.1, 11.2]);
+
+  const step2 = popViewHistory(step1.remaining);
+  assert.equal(step2.entry.selectedNoteId, "Projects/NovaChat.md");
+  assert.equal(step2.entry.focusedAnchorId, "Projects/NovaChat.md");
+  assert.deepEqual(step2.entry.cameraPose.position, [1.4, 3.8, 12.6]);
+  assert.deepEqual(step2.entry.cameraPose.target, [0, 0, 0]);
+  assert.equal(step2.entry.neighborDepth, 2);
+  assert.deepEqual(step2.entry.hiddenFolders, ["Journal"]);
+  assert.equal(step2.remaining.length, 0);
+  assert.equal(popViewHistory(step2.remaining).entry, null);
+
+  // Also verify showOrbitalGuides preference + demo note save & reopen roundtrip
+  const { config, repo } = setup(t);
+  const created = await repo.saveNote({
+    title: "NovaChat",
+    folder: "Projects",
+    rawContent: "# NovaChat\nReal link to [[WebSockets]]",
+  });
+  await repo.savePreferences({ showOrbitalGuides: false, neighborDepth: 2 });
+  const reopened = new FilesystemRepository(config);
+  const prefs = await reopened.getPreferences();
+  assert.equal(prefs.showOrbitalGuides, false);
+  assert.equal(prefs.neighborDepth, 2);
+  const reloadedNote = await reopened.getNote(created.note.id);
+  assert.equal(reloadedNote.rawContent, "# NovaChat\nReal link to [[WebSockets]]");
 });

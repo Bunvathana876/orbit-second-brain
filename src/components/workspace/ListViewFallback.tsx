@@ -27,9 +27,9 @@ export function ListViewFallback() {
   }, [activeFolder, query, visibleNotes]);
 
   return (
-    <div className="flex h-full w-full flex-col bg-orbit-void pt-14 px-4 sm:px-8 pb-6 overflow-y-auto">
+    <div className="flex h-full w-full flex-col bg-orbit-void pt-16 px-4 sm:px-8 pb-6 overflow-y-auto">
       <div className="mx-auto w-full max-w-4xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-orbit-border">
           <div>
             <h1 className="text-[18px] font-medium text-orbit-ivory">
               Accessible note index
@@ -89,7 +89,7 @@ export function ListViewFallback() {
         </div>
 
         {/* Semantic Accessible Table */}
-        <div className="mt-4 overflow-x-auto rounded-xl bg-orbit-panel ring-1 ring-white/[0.08]">
+        <div className="mt-4 overflow-x-auto rounded-xl border border-orbit-border bg-orbit-panel">
           <table className="w-full border-collapse text-left text-[13.5px]">
             <caption className="visually-hidden">
               Filtered Markdown notes in Orbit

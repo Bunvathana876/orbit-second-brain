@@ -1,61 +1,76 @@
 # Orbit — Second Brain
 
-Explore Markdown notes as a 3D map. Each star opens a note, each folder forms a constellation, and WikiLinks connect related ideas.
+Orbit turns a folder of Markdown files into a 3D map you can explore and edit on your Mac. Each note is a star. Follow a `[[WikiLink]]` to a related idea, open the reader, and return to the same spot on the map.
 
-![Orbit's Black hole view with six demo folders around a glowing disc](docs/screenshots/01-black-hole-1440x900.png)
+[Watch the 10-second walkthrough](docs/visual-review/verified/orbit-phase3.5-walkthrough.mp4) · [Mac setup](START-HERE.md) · [Phase 3.5 report](docs/3D-REDESIGN.md)
 
-**[Start here on a Mac](START-HERE.md)** · [Phase 3 review](docs/FINAL-REVIEW.md) · [Backup and recovery](docs/BACKUP-RECOVERY.md)
+![Black Hole view with six demo folders arranged around a glowing accretion disc](docs/visual-review/verified/after-01-black-hole-1440x900.png)
 
-**Use disposable data during testing.** The default disk demo creates 22 English and Khmer notes in `~/.orbit-local/demo/`. Changes survive a restart. A separate vault requires explicit configuration and opens read-only by default. Test against a disposable folder before considering personal data.
+> [!IMPORTANT]
+> **Orbit is ready for testing with disposable data.** Keep your personal vault disconnected. Use one editor per note. Orbit can detect changes saved to disk, but another editor's unsaved changes can still be lost. See [known limitations](docs/KNOWN-LIMITATIONS.md) and [backup and recovery](docs/BACKUP-RECOVERY.md).
 
-## Start on a Mac
+## Run the demo
 
-Use Node.js 24 and npm. From the local project folder containing `package.json`, run
+Install Node.js 24 and npm. In a terminal on your Mac, run
 
 ```sh
+git clone https://github.com/Bunvathana876/orbit-second-brain.git
+cd orbit-second-brain
 npm ci
-npm run dev
+unset ORBIT_VAULT_PATH ORBIT_ALLOW_WRITES
+ORBIT_DATA_DIR="$(mktemp -d)/state" npm run dev
 ```
 
-Open [127.0.0.1:3000](http://127.0.0.1:3000). Use the port printed by Next.js if it changes. Stop with Ctrl+C. No database, AI keys, or hosting account is required.
+Open [127.0.0.1:3000](http://127.0.0.1:3000) or the loopback address printed by Next.js. Confirm **Disk demo** and **22 notes**. The sample includes English and Khmer notes connected by 38 links. Stop the server with Ctrl+C.
 
-For a production build on the same Mac, stop the development server first, then run `npm run build` and `npm start`. Both server scripts bind to loopback.
+The command above creates a fresh demo each time. To keep demo edits between sessions, use `npm run dev` without vault overrides. Orbit then stores the demo in `~/.orbit-local/demo/`. A separately configured folder opens read-only by default. See [Obsidian setup](docs/OBSIDIAN-SETUP.md) for testing with a copy.
 
-## Try the workspace
+## Explore the three views
 
-1. Search for **NovaChat** and follow `[[WebSockets]]`. Use **Backlinks** to return.
-2. Choose **Today** and write a line containing `[[NovaChat]]`. Press **Cmd+S** and wait for **Unsaved** and **Saving…** to clear. Use one editor per note. The disk demo waits 900 ms before autosave and configured vaults wait 2.6 seconds. The new connection appears in **Graph**.
-3. Use **Black hole** to browse folders, **Galaxy** to explore layouts, and **Focus** to highlight neighbors. Choose **List view** for a searchable table.
-4. Use **New note** for quick capture. Enter a nested path such as `Research/Ideas` or `/` for the vault root. Use the storage button at the bottom of the sidebar for folder creation and version history.
+**Black Hole** groups notes by folder around an animated accretion disc. Open **View** to try Tilted, Edge-on, Overhead or Close. Drag to orbit, scroll to zoom and Shift-drag to pan.
 
-| Graph and Markdown reader | Search in Khmer |
+| Galaxy | Knowledge Graph |
 | --- | --- |
-| ![NovaChat beside its linked notes](docs/screenshots/04-novachat-reader-drawer.png) | ![Search results for Khmer journal notes](docs/screenshots/06-global-search-khmer.png) |
+| ![Spiral galaxy with a bright core and six labeled folder groups](docs/visual-review/verified/after-02-galaxy-1440x900.png) | ![NovaChat surrounded by seven linked notes on a dashed orbit](docs/visual-review/verified/direct.png) |
+| Browse the whole vault along spiral arms. Decorative stars stay out of note counts and search. | Focus on a note to see its direct links. Choose **2nd orbit** to include notes two links away. Dashed paths are guides. |
 
-These images show Phase 1 demo content. See [Phase 3 screenshots and QA](docs/QA.md) for the current controls.
+### Follow a connection
 
-| Shortcut on Mac | Action |
+1. Switch to **Graph**, expand **Projects**, and select **NovaChat**. The inspector opens without moving the camera.
+2. Choose **Focus**, then select **WebSockets** under **Connected notes**. Choose **Focus** again.
+3. Press **Back** to restore NovaChat's camera angle, zoom and filters. Choose **Open note** to read or edit the Markdown.
+
+Choose **List view** for a searchable table. It opens automatically on narrow screens and when WebGL 2 is unavailable. [Mobile list](docs/visual-review/verified/after-08-narrow-390x844.png) · [Mobile editor](docs/visual-review/verified/mobile-editor.png)
+
+## Write and recover notes
+
+Choose **Today**, add a line containing `[[NovaChat]]`, and save. The link appears in Graph and in NovaChat's backlinks. **New note** accepts nested folders such as `Research/Ideas` or `/` for the vault root.
+
+The disk demo autosaves after 900 ms. A writable test vault waits 2.6 seconds. Wait for **Unsaved** and **Saving…** to clear before closing. If a note changes elsewhere, choose **Save as copy** to keep both versions. Open **Vault settings** in the navigator for version history and recovery.
+
+| Mac shortcut | Action |
 | --- | --- |
 | Cmd+K | Search titles, aliases, text, tags and folders |
-| Cmd+Option+N | Capture a new note |
+| Cmd+Option+N | Capture a note |
 | Cmd+Shift+D | Open today's journal |
 | Cmd+S | Save now |
-| Cmd+B | Toggle the sidebar |
+| Cmd+B | Toggle the navigator |
+| H | Hide or restore map controls |
+| Esc | Dismiss the current overlay |
 
-Ctrl also works as the modifier in place of Cmd. Browsers can reserve shortcuts.
+Ctrl also works in place of Cmd. Browsers may reserve some shortcuts.
 
 ## Ask an agent
 
-Choose Google Antigravity (AGY), OpenAI Codex, or Claude Code. Select excerpts, edit the task and review the complete prompt before copying. No excerpt is preselected. Check selected text for private information yourself. Orbit does not send it to an AI provider.
+Choose Google Antigravity, OpenAI Codex or Claude Code. Select excerpts, edit the task and check the full preview before copying. Excerpts start unchecked. You decide what to paste into an external tool. Orbit sends no note text to an AI provider.
 
-Paste and review a response, then select **Save as linked draft**. Each draft gets a new Markdown file in `AI Lab/Drafts/`, a source link, agent name and timestamp.
+Paste the response back into Orbit and choose **Save as linked draft**. Orbit creates a Markdown file in `AI Lab/Drafts/` with the source link, agent name and timestamp.
 
-## Storage and verification
+## Development and performance
 
-- [Obsidian setup, backups and recovery](docs/OBSIDIAN-SETUP.md) covers test vaults, write access, and the original browser demo.
-- [Architecture](docs/ARCHITECTURE.md) explains the repository, indexing and local API.
-- [Phase 3 performance](docs/PERFORMANCE.md) covers 100 to 10,000 notes on an M1 Pro. [Earlier results](docs/TEST-RESULTS.md) are retained for comparison.
-- [Engineering handoff](docs/HANDOFF.md) and [Phase 3 review](docs/PHASE-3-REVIEW.md) describe remaining checks.
+Orbit uses Next.js, React, TypeScript and Three.js. A local Node.js route handles filesystem access. Search and link indexing run in the browser. No database, hosting account or AI key is required.
+
+Stop the development server before building. Run these checks from the project root.
 
 ```sh
 npm test
@@ -65,4 +80,8 @@ npm run benchmark
 npm run build
 ```
 
-The tests and benchmark generate temporary files. They do not require a configured vault.
+Run `npm start` to serve the production build on loopback. The tests and benchmark use temporary data.
+
+On an Apple M1 Pro, short headless Chrome samples averaged **60 fps** in all three views with 22 to 10,000 notes. Switching to the 10,000-note dataset took **228 ms**. The [Phase 3.5 report](docs/3D-REDESIGN.md) explains the rendering resolution, timing method and untested cases.
+
+[Architecture](docs/ARCHITECTURE.md) · [Storage and editor QA](docs/QA.md) · [Benchmark data](docs/visual-review/verified/phase35-metrics.json)

@@ -27,6 +27,7 @@ export const DEFAULT_PREFERENCES: OrbitPreferences = {
   labelDensity: "smart",
   showOrphans: true,
   showUnresolved: true,
+  showOrbitalGuides: true,
   hiddenFolders: [],
   listViewFallback: false,
   fullWidthReader: false,

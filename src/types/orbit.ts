@@ -13,7 +13,27 @@ export type AgentId = "agy" | "codex" | "claude-code";
 
 export type EditorMode = "read" | "edit" | "split";
 
-export type DatasetScale = "demo" | "100" | "1000" | "5000";
+export type DatasetScale = "demo" | "100" | "1000" | "5000" | "10000";
+
+export type SceneCameraPreset = "tilted" | "edge-on" | "overhead" | "close";
+
+export interface CameraPose {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface ViewHistoryEntry {
+  mapMode: MapMode;
+  selectedNoteId: string | null;
+  selectedFolder: TopFolder | null;
+  focusedAnchorId: string | null;
+  focusedFolder: TopFolder | null;
+  cameraPose: CameraPose;
+  neighborDepth: 1 | 2;
+  hiddenFolders: TopFolder[];
+  showOrphans: boolean;
+  showUnresolved: boolean;
+}
 
 export interface FolderMeta {
   id: TopFolder;
@@ -145,6 +165,7 @@ export interface OrbitPreferences {
   labelDensity: "minimal" | "smart" | "all";
   showOrphans: boolean;
   showUnresolved: boolean;
+  showOrbitalGuides: boolean;
   hiddenFolders: TopFolder[];
   listViewFallback: boolean;
   fullWidthReader: boolean;

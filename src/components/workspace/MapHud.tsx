@@ -1,20 +1,25 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import {
+  ArrowLeft,
   BookOpen,
   Compass,
   Crosshair,
   Disc,
-  Maximize2,
-  Minimize2,
+  Eye,
+  FilePlus2,
+  Folder,
+  Globe,
   Minus,
   Network,
-  PanelLeftOpen,
+  Orbit,
+  PanelLeft,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -22,7 +27,7 @@ import {
 } from "lucide-react";
 import { FrameRate, useOrbit } from "@/context/OrbitContext";
 import { folderColor } from "@/lib/markdown/parser";
-import { MapMode } from "@/types/orbit";
+import { IndexedNote, MapMode } from "@/types/orbit";
 
 const MODE_OPTIONS: {
   id: MapMode;
@@ -40,17 +45,31 @@ export function MapHud() {
     visibleNotes,
     favorites,
     preferences,
+    storageLabel,
     datasetScale,
     selectedNote,
+    selectedFolder,
     focusedAnchorId,
+    focusedFolder,
+    directNeighborIds,
+    canGoBack,
+    controlsHidden,
     drawerOpen,
     customizeOpen,
     setMapMode,
     updatePreferences,
     setCustomizeOpen,
+    setSearchOpen,
+    openNewNoteModal,
+    setSettingsOpen,
     selectStar,
+    selectFolder,
+    focusNote,
+    focusFolder,
+    goBackView,
+    returnToOverview,
+    setControlsHidden,
     openNoteInDrawer,
-    toggleFocusOnNote,
     toggleFavorite,
     triggerRecenter,
     triggerZoom,
@@ -60,35 +79,113 @@ export function MapHud() {
   const isFocusedOnSelected =
     Boolean(selectedNote) && focusedAnchorId === selectedNote?.id;
 
+  const connectedDirectNotes = useMemo(() => {
+    if (!selectedNote) return [];
+    const ids = new Set<string>();
+    for (const out of selectedNote.outgoingLinks) {
+      if (out.targetId && out.targetId !== selectedNote.id) {
+        ids.add(out.targetId);
+      }
+    }
+    for (const inc of selectedNote.backlinks) {
+      if (inc.sourceId !== selectedNote.id) {
+        ids.add(inc.sourceId);
+      }
+    }
+    return Array.from(ids)
+      .map((id) => index.notesById[id])
+      .filter((n): n is IndexedNote => Boolean(n))
+      .sort((a, b) => b.degree - a.degree || a.title.localeCompare(b.title));
+  }, [index.notesById, selectedNote]);
+
+  const folderInspectorNotes = useMemo(() => {
+    if (!selectedFolder) return [];
+    return index.notes
+      .filter((n) => n.folder === selectedFolder)
+      .sort((a, b) => b.degree - a.degree || a.title.localeCompare(b.title));
+  }, [index.notes, selectedFolder]);
+
+  // Minimal floating restore pill when controls are hidden via 'H'
+  if (controlsHidden) {
+    return (
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-end p-3.5">
+        <button
+          type="button"
+          onClick={() => setControlsHidden(false)}
+          className="pointer-events-auto flex h-8 items-center gap-1.5 rounded-xl border border-orbit-border bg-orbit-panel/90 px-3 text-[12.5px] text-orbit-secondary backdrop-blur-md transition-colors hover:bg-orbit-hover hover:text-orbit-text"
+        >
+          <Eye className="h-3.5 w-3.5 text-orbit-accent" strokeWidth={1.6} />
+          <span>Show controls</span>
+          <kbd className="ml-0.5 rounded bg-orbit-elevated px-1 font-mono text-[10px] text-orbit-muted">
+            H
+          </kbd>
+        </button>
+      </div>
+    );
+  }
+
   return (
     <>
-      {/* TOP BAR HUD */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-13 items-center justify-between px-3.5 pt-2.5">
-        {/* Left: Sidebar uncollapse or Focus Mode badge */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          {(preferences.sidebarCollapsed || preferences.focusMode) && (
+      {/* 56px TOP NAVIGATION STRIP (Space extends beneath it to every edge) */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-14 items-center justify-between gap-2 bg-gradient-to-b from-orbit-void/85 via-orbit-void/45 to-transparent px-3.5">
+        {/* Top Left: Navigator Toggle + Orbit Mark + Vault Status Indicator */}
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() =>
+              updatePreferences({
+                sidebarCollapsed: !preferences.sidebarCollapsed,
+                focusMode: false,
+              })
+            }
+            aria-label={
+              preferences.sidebarCollapsed || preferences.focusMode
+                ? "Open sidebar"
+                : "Collapse sidebar"
+            }
+            title="Toggle navigator (⌘B)"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors active:scale-95 ${
+              !preferences.sidebarCollapsed && !preferences.focusMode
+                ? "border-orbit-nav/45 bg-orbit-panel/90 text-orbit-text"
+                : "border-orbit-border bg-orbit-panel/85 text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
+            }`}
+          >
+            <PanelLeft className="h-4 w-4" strokeWidth={1.6} />
+          </button>
+
+          <div className="flex items-center gap-2 rounded-xl border border-orbit-border bg-orbit-panel/90 px-2.5 py-1.5 backdrop-blur-md">
+            <Orbit
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-orbit-accent"
+              strokeWidth={1.75}
+            />
+            <span className="text-[13.5px] font-semibold tracking-tight text-orbit-text">
+              Orbit
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden min-[440px]:block h-3.5 w-px bg-orbit-border"
+            />
             <button
               type="button"
-              onClick={() =>
-                updatePreferences({
-                  sidebarCollapsed: false,
-                  focusMode: false,
-                })
+              onClick={() => setSettingsOpen(true)}
+              aria-label={
+                datasetScale === "demo"
+                  ? storageLabel
+                  : `${datasetScale} benchmark`
               }
-              aria-label="Open sidebar"
-              className="flex h-8 items-center gap-1.5 rounded-lg bg-orbit-panel/90 px-2.5 text-[13px] text-orbit-secondary ring-1 ring-white/[0.08] backdrop-blur-md transition-[background-color,color,transform] duration-150 hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              className="hidden min-[440px]:inline-block truncate rounded-md px-1.5 py-0.5 font-mono text-[11px] text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text"
             >
-              <PanelLeftOpen className="h-4 w-4" strokeWidth={1.5} />
-              <span className="orbit-hud-text">Sidebar</span>
+              {datasetScale === "demo" ? storageLabel : `${datasetScale} benchmark`}
             </button>
-          )}
+          </div>
         </div>
 
-        {/* Center: Compact Black hole / Galaxy / Graph Segmented Selector */}
+        {/* Top Center: Black hole | Galaxy | Graph */}
         <div
           role="tablist"
           aria-label="Spatial visualization mode"
-          className="pointer-events-auto flex items-center gap-0.5 rounded-xl bg-orbit-panel/90 p-1 ring-1 ring-white/[0.09] backdrop-blur-md shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-orbit-border bg-orbit-panel/90 p-1 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
         >
           {MODE_OPTIONS.map((opt) => {
             const Icon = opt.icon;
@@ -103,17 +200,17 @@ export function MapHud() {
                 title={opt.label}
                 aria-selected={active}
                 onClick={() => setMapMode(opt.id)}
-                className={`flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 sm:px-3 text-[12.5px] sm:text-[13px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
+                className={`flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 sm:px-3 text-[12.5px] sm:text-[13px] transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
                   active
-                    ? "bg-orbit-hover font-medium text-orbit-ivory ring-1 ring-white/[0.1]"
+                    ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
                     : "text-orbit-secondary hover:text-orbit-text"
                 }`}
               >
                 <Icon
                   className={`h-3.5 w-3.5 ${
-                    active ? "text-orbit-accent" : "text-orbit-muted"
+                    active ? "text-orbit-nav" : "text-orbit-muted"
                   }`}
-                  strokeWidth={1.5}
+                  strokeWidth={1.6}
                 />
                 <span className="orbit-mode-text">{opt.label}</span>
               </button>
@@ -121,175 +218,330 @@ export function MapHud() {
           })}
         </div>
 
-        {/* Right: Customize & Focus mode */}
+        {/* Top Right: Search, New note & View controls */}
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setCustomizeOpen(!customizeOpen)}
-            aria-label="Customize"
-            aria-expanded={customizeOpen}
-            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] ring-1 backdrop-blur-md transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
-              customizeOpen
-                ? "bg-orbit-hover font-medium text-orbit-ivory ring-orbit-accent/40"
-                : "bg-orbit-panel/90 text-orbit-secondary ring-white/[0.08] hover:bg-orbit-hover hover:text-orbit-text"
-            }`}
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search"
+            title="Search (⌘K)"
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-orbit-border bg-orbit-panel/90 px-2.5 text-[12.5px] text-orbit-secondary backdrop-blur-md transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
-            <span className="orbit-hud-text">Customize</span>
+            <Search className="h-3.5 w-3.5" strokeWidth={1.6} />
+            <span className="orbit-hud-text">Search</span>
+            <kbd className="orbit-hud-text rounded bg-orbit-elevated px-1.5 py-0.5 font-mono text-[10px] text-orbit-muted">
+              ⌘K
+            </kbd>
           </button>
 
           <button
             type="button"
-            onClick={() =>
-              updatePreferences({ focusMode: !preferences.focusMode })
-            }
-            aria-label="Focus mode"
-            aria-pressed={preferences.focusMode}
-            className={`flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] ring-1 backdrop-blur-md transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
-              preferences.focusMode
-                ? "bg-orbit-accent text-orbit-void font-medium ring-orbit-accent"
-                : "bg-orbit-panel/90 text-orbit-secondary ring-white/[0.08] hover:bg-orbit-hover hover:text-orbit-text"
+            onClick={() => openNewNoteModal(undefined, selectedFolder ?? "Projects")}
+            aria-label="New note"
+            title="New note (⌥⌘N)"
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-orbit-border bg-orbit-panel/90 px-2.5 text-[12.5px] text-orbit-secondary backdrop-blur-md transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+          >
+            <FilePlus2
+              className="h-3.5 w-3.5 text-orbit-accent"
+              strokeWidth={1.6}
+            />
+            <span className="orbit-hud-text">New note</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(!customizeOpen)}
+            aria-label="View"
+            aria-expanded={customizeOpen}
+            title="View & camera presets"
+            className={`flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[12.5px] backdrop-blur-md transition-colors active:scale-95 ${
+              customizeOpen
+                ? "border-orbit-nav/60 bg-orbit-hover font-medium text-orbit-text"
+                : "border-orbit-border bg-orbit-panel/90 text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
             }`}
           >
-            {preferences.focusMode ? (
-              <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-            )}
-            <span className="orbit-hud-text">Focus mode</span>
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.6} />
+            <span className="orbit-hud-text">View</span>
           </button>
         </div>
       </header>
 
-      {/* FLOATING STAR PREVIEW CARD (matches 00:28-00:30.5 in reference/second-brain.mp4) */}
-      {selectedNote && !drawerOpen && !preferences.listViewFallback && (
-        <section
-          aria-label={`Selected note preview: ${selectedNote.title}`}
-          className="pointer-events-auto absolute bottom-14 left-4 z-20 w-[332px] max-w-[calc(100vw-2rem)] rounded-xl bg-orbit-panel/95 p-3.5 ring-1 ring-white/[0.1] backdrop-blur-md shadow-[0_16px_40px_rgba(0,0,0,0.65)]"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="truncate text-[15px] font-medium text-orbit-ivory">
-                {selectedNote.title}
-              </h2>
-              <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-orbit-secondary">
-                <span
-                  className="h-2 w-2 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor: folderColor(selectedNote.folder),
-                  }}
-                />
-                <span className="truncate">{selectedNote.path}</span>
-              </div>
-            </div>
+      {/* RIGHT FLOATING INSPECTOR (292px — Appears ONLY on Note or Folder Selection) */}
+      {!drawerOpen &&
+        !preferences.listViewFallback &&
+        (selectedNote || selectedFolder) && (
+          <section
+            aria-label={
+              selectedNote
+                ? `Selected note inspector: ${selectedNote.title}`
+                : `Selected folder inspector: ${selectedFolder}`
+            }
+            className="pointer-events-auto absolute inset-x-3.5 bottom-16 sm:inset-x-auto sm:right-3.5 sm:top-[68px] sm:bottom-auto z-20 sm:flex max-h-[40vh] overflow-y-auto sm:max-h-[calc(100vh-8.5rem)] sm:w-[296px] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 p-3 sm:p-4 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.68)]"
+          >
+            {selectedNote ? (
+              <>
+                {/* Eyebrow & Star/Close actions */}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectFolder(selectedNote.folder)}
+                    className="flex items-center gap-1.5 truncate font-mono text-[10.5px] uppercase tracking-wider text-orbit-secondary hover:text-orbit-text"
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: folderColor(selectedNote.folder),
+                      }}
+                    />
+                    <span className="truncate">{selectedNote.folder}</span>
+                  </button>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => void toggleFavorite(selectedNote.id)}
-                aria-label={isFav ? "Remove from Starred" : "Add to Starred"}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-journal active:scale-95"
-              >
-                <Star
-                  className={`h-3.5 w-3.5 ${
-                    isFav ? "fill-orbit-journal text-orbit-journal" : ""
-                  }`}
-                  strokeWidth={1.5}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => selectStar(null)}
-                aria-label="Close note preview"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void toggleFavorite(selectedNote.id)}
+                      aria-label={
+                        isFav ? "Remove from Starred" : "Add to Starred"
+                      }
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-accent active:scale-95"
+                    >
+                      <Star
+                        className={`h-3.5 w-3.5 ${
+                          isFav ? "fill-orbit-accent text-orbit-accent" : ""
+                        }`}
+                        strokeWidth={1.6}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectStar(null)}
+                      aria-label="Close inspector"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+                    >
+                      <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    </button>
+                  </div>
+                </div>
 
-          {/* Tags */}
-          {selectedNote.tags.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {selectedNote.tags.slice(0, 4).map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded bg-orbit-elevated px-1.5 py-0.5 font-mono text-[10.5px] text-orbit-secondary ring-1 ring-white/[0.06]"
+                {/* Title & Path */}
+                <h2 className="mt-1 truncate text-[19px] font-semibold tracking-tight text-orbit-text">
+                  {selectedNote.title}
+                </h2>
+                <div className="truncate font-mono text-[11px] text-orbit-muted">
+                  {selectedNote.path}
+                </div>
+
+                {/* Clean 2-line excerpt */}
+                <p className="mt-2.5 line-clamp-1 sm:line-clamp-2 text-[13px] leading-relaxed text-orbit-secondary">
+                  {selectedNote.excerpt}
+                </p>
+
+                {/* Two-column relationship stat boxes (Solar-System Simulator style) */}
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div className="flex items-center justify-between sm:block rounded-xl border border-orbit-border/80 bg-orbit-elevated/70 px-3 py-1 sm:py-2">
+                    <div className="text-[10.5px] text-orbit-muted">
+                      Backlinks
+                    </div>
+                    <div className="mt-0.5 font-mono text-[15px] font-medium tabular-nums text-orbit-text">
+                      {selectedNote.backlinks.length}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between sm:block rounded-xl border border-orbit-border/80 bg-orbit-elevated/70 px-3 py-1 sm:py-2">
+                    <div className="text-[10.5px] text-orbit-muted">
+                      Outgoing
+                    </div>
+                    <div className="mt-0.5 font-mono text-[15px] font-medium tabular-nums text-orbit-text">
+                      {selectedNote.outgoingLinks.length}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Open note & Focus buttons */}
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openNoteInDrawer(selectedNote.id, "read")}
+                    className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-orbit-accent px-3 py-1.5 text-[13px] font-medium text-orbit-void transition-[background-color,transform] duration-150 hover:bg-orbit-ivory active:scale-[0.97]"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Open note</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => focusNote(selectedNote.id)}
+                    aria-pressed={isFocusedOnSelected}
+                    className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.97] ${
+                      isFocusedOnSelected
+                        ? "border-orbit-accent/70 bg-orbit-hover text-orbit-ivory"
+                        : "border-orbit-border bg-orbit-elevated text-orbit-text hover:bg-orbit-hover"
+                    }`}
+                  >
+                    <Crosshair className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <span>{isFocusedOnSelected ? "Focused" : "Focus"}</span>
+                  </button>
+                </div>
+
+                {/* Connected Neighbors Chips + 1st/2nd Orbit Ring Toggle */}
+                <div className="mt-3.5 sm:flex-1 sm:overflow-y-auto border-t border-orbit-border/75 pt-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-orbit-muted">
+                    <span>
+                      Connected notes ({connectedDirectNotes.length})
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {([1, 2] as const).map((depth) => (
+                        <button
+                          key={depth}
+                          type="button"
+                          onClick={() =>
+                            updatePreferences({ neighborDepth: depth })
+                          }
+                          className={`rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition-colors ${
+                            preferences.neighborDepth === depth
+                              ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
+                              : "text-orbit-muted hover:text-orbit-secondary"
+                          }`}
+                        >
+                          {depth === 1 ? "1st orbit" : "2nd orbit"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {connectedDirectNotes.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {connectedDirectNotes.slice(0, 12).map((neighbor) => {
+                        const isDirect = directNeighborIds.has(neighbor.id);
+                        return (
+                          <button
+                            key={neighbor.id}
+                            type="button"
+                            onClick={() => selectStar(neighbor.id)}
+                            onDoubleClick={() => focusNote(neighbor.id)}
+                            title="Click to preview · Double-click to Focus"
+                            className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px] transition-colors ${
+                              isDirect
+                                ? "border-orbit-border bg-orbit-elevated/85 text-orbit-text hover:border-orbit-nav/60 hover:bg-orbit-hover"
+                                : "border-orbit-border/60 bg-orbit-void/50 text-orbit-secondary"
+                            }`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{
+                                backgroundColor: folderColor(neighbor.folder),
+                              }}
+                            />
+                            <span className="truncate">{neighbor.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[12px] text-orbit-muted">
+                      Isolated note · no real Markdown links yet
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : selectedFolder ? (
+              <>
+                {/* Folder Constellation Inspector */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-orbit-secondary">
+                    <Folder className="h-3 w-3 text-orbit-nav" strokeWidth={1.6} />
+                    Constellation
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectFolder(null)}
+                    aria-label="Close inspector"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  </button>
+                </div>
+
+                <div className="mt-1 flex items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: folderColor(selectedFolder) }}
+                  />
+                  <h2 className="truncate text-[19px] font-semibold tracking-tight text-orbit-text">
+                    {selectedFolder}
+                  </h2>
+                </div>
+                <div className="mt-0.5 font-mono text-[11.5px] tabular-nums text-orbit-secondary">
+                  {folderInspectorNotes.length}{" "}
+                  {folderInspectorNotes.length === 1 ? "note" : "notes"} in
+                  constellation
+                </div>
+
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => focusFolder(selectedFolder)}
+                    aria-pressed={focusedFolder === selectedFolder}
+                    className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-orbit-accent px-3 text-[12.5px] font-medium text-orbit-void hover:bg-orbit-ivory active:scale-95"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <span>Focus orbit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewNoteModal(undefined, selectedFolder)}
+                    className="flex h-8 items-center justify-center gap-1 rounded-xl border border-orbit-border bg-orbit-elevated px-2.5 text-[12.5px] text-orbit-text hover:bg-orbit-hover active:scale-95"
+                  >
+                    <FilePlus2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                <ul
+                  role="list"
+                  className="mt-3 flex-1 space-y-1 overflow-y-auto border-t border-orbit-border/75 pt-2.5"
                 >
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
+                  {folderInspectorNotes.map((n) => (
+                    <li
+                      key={n.id}
+                      className="flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 transition-colors hover:bg-orbit-elevated"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => selectStar(n.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate text-[13px] font-medium text-orbit-text">
+                          {n.title}
+                        </div>
+                        <div className="font-mono text-[10.5px] text-orbit-muted">
+                          {n.degree} {n.degree === 1 ? "link" : "links"}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openNoteInDrawer(n.id, "read")}
+                        aria-label={`Open ${n.title}`}
+                        className="shrink-0 rounded-md border border-orbit-border bg-orbit-panel px-2 py-1 text-[11px] text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
+                      >
+                        Read
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </section>
+        )}
 
-          {/* Backlinks & Outgoing metrics */}
-          <div className="mt-2 flex items-center gap-2 font-mono text-[11px] tabular-nums text-orbit-muted">
-            <span>← {selectedNote.backlinks.length} backlinks</span>
-            <span>·</span>
-            <span>→ {selectedNote.outgoingLinks.length} outgoing</span>
-            <span>·</span>
-            <span>{selectedNote.updatedAt.slice(0, 10)}</span>
-          </div>
-
-          {/* Clean 2-line excerpt */}
-          <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-orbit-secondary">
-            {selectedNote.excerpt}
-          </p>
-
-          {/* Primary & Focus Actions */}
-          <div className="mt-3 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openNoteInDrawer(selectedNote.id, "read")}
-              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-orbit-accent px-3 text-[13px] font-medium text-orbit-void transition-[background-color,transform] duration-150 ease-out hover:bg-orbit-ivory active:scale-[0.97]"
-            >
-              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.7} />
-              Open note
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleFocusOnNote(selectedNote.id)}
-              aria-pressed={isFocusedOnSelected}
-              className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium ring-1 transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] ${
-                isFocusedOnSelected
-                  ? "bg-orbit-hover text-orbit-ivory ring-orbit-accent/50"
-                  : "bg-orbit-elevated text-orbit-text ring-white/[0.08] hover:bg-orbit-hover"
-              }`}
-            >
-              <Crosshair className="h-3.5 w-3.5" strokeWidth={1.5} />
-              {isFocusedOnSelected ? "Focused" : "Focus"}
-            </button>
-          </div>
-
-          {/* 1st / 2nd degree neighbor toggle (directly inspired by 00:28.5) */}
-          <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[11px] text-orbit-muted">
-            <span>Related neighborhood</span>
-            <div className="flex items-center gap-1">
-              {([1, 2] as const).map((depth) => (
-                <button
-                  key={depth}
-                  type="button"
-                  onClick={() => updatePreferences({ neighborDepth: depth })}
-                  className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition-colors ${
-                    preferences.neighborDepth === depth
-                      ? "bg-orbit-hover font-medium text-orbit-ivory ring-1 ring-white/[0.1]"
-                      : "text-orbit-muted hover:text-orbit-secondary"
-                  }`}
-                >
-                  {depth === 1 ? "1st" : "2nd"}
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* BOTTOM HUD BAR */}
+      {/* BOTTOM BAR: Quiet Telemetry Left + Compact Centered Simulator Controls */}
       {!preferences.listViewFallback && (
-        <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3.5 pb-3">
-          {/* Left: Real live note & link counts */}
-          <div className="pointer-events-auto flex items-center whitespace-nowrap gap-2 rounded-lg bg-orbit-panel/85 px-2.5 py-1.5 font-mono text-[11.5px] tabular-nums text-orbit-secondary ring-1 ring-white/[0.07] backdrop-blur-md">
-            <Compass className="h-3.5 w-3.5 text-orbit-accent" strokeWidth={1.5} />
+        <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3.5 pb-3">
+          {/* Bottom Left: Real Note & Link Telemetry */}
+          <div className="pointer-events-auto hidden sm:flex justify-self-start items-center whitespace-nowrap gap-2 rounded-xl border border-orbit-border/80 bg-orbit-panel/80 px-3 py-1.5 font-mono text-[11.5px] tabular-nums text-orbit-secondary backdrop-blur-md">
+            <Compass
+              className="h-3.5 w-3.5 text-orbit-accent"
+              strokeWidth={1.5}
+            />
             <span>
               {visibleNotes.length}{" "}
               {visibleNotes.length === 1 ? "note" : "notes"}
@@ -302,36 +554,42 @@ export function MapHud() {
             {datasetScale !== "demo" && (
               <>
                 <span className="text-orbit-muted">·</span>
-                <span className="text-orbit-university"><FrameRate /></span>
+                <span className="text-orbit-university">
+                  <FrameRate />
+                </span>
               </>
             )}
             {preferences.lowPowerMode && (
               <>
                 <span className="text-orbit-muted">·</span>
-                <span className="text-orbit-accent">Low power</span>
+                <span className="text-orbit-accent">Eco</span>
               </>
             )}
           </div>
 
-          {/* Center: First-use brief interaction hint */}
-          {!preferences.dismissedHint && (
-            <div className="pointer-events-auto orbit-map-hint flex items-center gap-2.5 rounded-lg bg-orbit-panel/85 px-3 py-1.5 text-[12px] text-orbit-secondary ring-1 ring-white/[0.07] backdrop-blur-md">
-              <span>
-                Drag to orbit · Scroll to zoom · Click any star to inspect
-              </span>
+          {/* Mobile sr-only link count parity for narrow layouts */}
+          <span className="visually-hidden sm:hidden">
+            {visibleNotes.length} {visibleNotes.length === 1 ? "note" : "notes"}{" "}
+            · {index.totalRealLinks}{" "}
+            {index.totalRealLinks === 1 ? "link" : "links"}
+          </span>
+
+          {/* Bottom Center: Compact Simulator Control Bar */}
+          <div className="pointer-events-auto col-start-2 flex items-center gap-1 rounded-2xl border border-orbit-border bg-orbit-panel/90 px-2 py-1.5 backdrop-blur-md shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+            {canGoBack && (
               <button
                 type="button"
-                onClick={() => updatePreferences({ dismissedHint: true })}
-                className="rounded bg-orbit-elevated px-1.5 py-0.5 text-[11px] text-orbit-text hover:bg-orbit-hover"
+                onClick={goBackView}
+                aria-label="Back to previous view"
+                title="Return to previous focused view"
+                className="flex h-8 items-center gap-1 rounded-xl border border-orbit-nav/45 bg-orbit-elevated px-2.5 text-[12.5px] font-medium text-orbit-text transition-colors hover:bg-orbit-hover active:scale-95"
               >
-                Dismiss
+                <ArrowLeft className="h-3.5 w-3.5 text-orbit-nav" strokeWidth={1.7} />
+                <span>Back</span>
               </button>
-            </div>
-          )}
+            )}
 
-          {/* Right: Pause, Zoom +/-, Recenter */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-lg bg-orbit-panel/85 p-1 ring-1 ring-white/[0.07] backdrop-blur-md">
-            {/* WCAG 2.2.2 Pause/Play control: label swaps between Play/Pause without redundant aria-pressed */}
+            {/* Warm Accent Pause / Play Button (Solar-System Simulator signature) */}
             <button
               type="button"
               onClick={() =>
@@ -340,16 +598,21 @@ export function MapHud() {
               aria-label={
                 preferences.paused ? "Play space motion" : "Pause space motion"
               }
-              className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              title={preferences.paused ? "Resume motion" : "Pause motion"}
+              className={`flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12.5px] font-medium transition-transform active:scale-95 ${
+                preferences.paused
+                  ? "border border-orbit-accent/55 bg-orbit-elevated text-orbit-accent hover:bg-orbit-hover"
+                  : "bg-orbit-accent text-orbit-void hover:bg-orbit-ivory"
+              }`}
             >
               {preferences.paused ? (
                 <>
-                  <Play className="h-3.5 w-3.5 text-orbit-accent" strokeWidth={1.5} />
+                  <Play className="h-3.5 w-3.5 fill-current" strokeWidth={1.6} />
                   <span className="orbit-hud-text">Play</span>
                 </>
               ) : (
                 <>
-                  <Pause className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <Pause className="h-3.5 w-3.5" strokeWidth={1.8} />
                   <span className="orbit-hud-text">Pause</span>
                 </>
               )}
@@ -357,34 +620,50 @@ export function MapHud() {
 
             <button
               type="button"
+              onClick={returnToOverview}
+              aria-label="Return to overview"
+              title="Return to full mode overview"
+              className="flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[12.5px] text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+            >
+              <Globe className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <span className="orbit-hud-text">Overview</span>
+            </button>
+
+            <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-orbit-border" />
+
+            <button
+              type="button"
               onClick={() => triggerZoom(1)}
               aria-label="Zoom in"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <Plus className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
 
             <button
               type="button"
               onClick={() => triggerZoom(-1)}
               aria-label="Zoom out"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
             >
-              <Minus className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <Minus className="h-3.5 w-3.5" strokeWidth={1.6} />
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                toggleFocusOnNote(null);
-                triggerRecenter();
-              }}
-              aria-label="Recenter camera"
-              className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
+              onClick={triggerRecenter}
+              aria-label="Reset camera"
+              title="Reset view"
+              className="flex h-8 items-center gap-1 rounded-xl px-2.5 text-[12.5px] text-orbit-secondary transition-colors hover:bg-orbit-hover hover:text-orbit-text active:scale-95"
             >
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span className="orbit-hud-text">Recenter</span>
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <span className="orbit-hud-text">Reset</span>
             </button>
+          </div>
+
+          {/* Right subtle interaction hint */}
+          <div className="orbit-map-hint hidden justify-self-end lg:flex items-center gap-2 font-mono text-[11px] text-orbit-muted">
+            <span>Drag to orbit · Scroll to zoom · Shift-drag to pan</span>
           </div>
         </footer>
       )}
