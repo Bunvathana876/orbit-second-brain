@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { createHash } from "node:crypto";
 import {
   FilesystemRepository,
   makeSafeCopyTitle,
@@ -367,6 +368,12 @@ test("invalid UTF-8 and invalid inputs fail without overwriting notes", async (t
 test("replacing a vault at the same path invalidates the old client and server", async (t) => {
   const { repo, config, dir } = setup(t);
   const { note } = await repo.saveNote(input);
+  await repo.toggleFavorite(note.id);
+  await repo.savePreferences({ mapMode: "graph" });
+  await repo.saveNote(edit(note, "updated"));
+  await repo.saveDraft(note.id, "original draft");
+  const history = await repo.history(note.id);
+  assert.equal(history.length, 1);
   fs.renameSync(config.vault, path.join(dir, "original"));
   fs.mkdirSync(config.vault);
   const next = new FilesystemRepository(config);
@@ -374,7 +381,30 @@ test("replacing a vault at the same path invalidates the old client and server",
   await assert.rejects(repo.saveNote(edit(note, "wrong vault")), /changed/);
   await assert.rejects(repo.snapshot(), /changed/);
   assert.notEqual(repo.vaultKey, next.vaultKey);
+  await assert.rejects(repo.savePreferences({ mapMode: "graph" }), /changed/);
+  assert.deepEqual(await next.getFavorites(), []);
+  assert.deepEqual(await next.getPreferences(), {});
+  assert.deepEqual(await next.history(note.id), []);
+  assert.deepEqual((await next.listDrafts(note.id)).drafts, []);
   assert.equal((await next.getNote(note.id)).rawContent, input.rawContent);
+  fs.renameSync(config.vault, path.join(dir, "replacement"));
+  fs.renameSync(path.join(dir, "original"), config.vault);
+  const restored = new FilesystemRepository(config);
+  assert.deepEqual(await restored.history(note.id), history);
+  assert.equal((await restored.getDraft(note.id)).rawContent, "original draft");
+  assert.equal((await restored.getPreferences()).mapMode, "graph");
+});
+
+test("legacy state remains available offline without attaching to a reused path", async (t) => {
+  const { config, repo } = setup(t);
+  const legacy = path.join(config.dataDir, createHash("sha256").update(repo.root).digest("hex"));
+  fs.mkdirSync(legacy);
+  const file = path.join(legacy, "settings.json");
+  const settings = JSON.stringify({ favorites: ["Prior.md"], preferences: {} });
+  fs.writeFileSync(file, settings);
+  const next = new FilesystemRepository(config);
+  assert.deepEqual(await next.getFavorites(), []);
+  assert.equal(fs.readFileSync(file, "utf8"), settings);
 });
 
 test("unreadable and hard-linked notes are counted without losing healthy notes", async (t) => {

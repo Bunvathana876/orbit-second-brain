@@ -275,8 +275,14 @@ export class FilesystemRepository implements VaultRepository {
     if (!stat(data)) fs.mkdirSync(data, { mode: 0o700 });
     this.root = configuredRoot ?? directory(data, ["demo"], true);
     this.vaultKey = identity(this.root);
-    this.state = directory(data, [digest(this.root)], true);
+    this.state = directory(data, [this.vaultKey], true);
     if (this.demo && !stat(path.join(this.state, "seeded"))) {
+      // An upgraded demo may have intentionally removed sample files.
+      const legacy = path.join(data, digest(this.root));
+      if (stat(legacy)?.isDirectory() && stat(path.join(legacy, "seeded"))) {
+        publish(path.join(this.state, "seeded"), "1");
+        return;
+      }
       for (const note of DEMO_VAULT_NOTES) {
         const parent = directory(this.root, [note.folder], true);
         const target = path.join(parent, path.basename(note.id));

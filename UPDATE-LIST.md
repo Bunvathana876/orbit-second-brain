@@ -38,7 +38,7 @@ Work through these in order. Give any reproduced data-loss bug priority over the
 - [x] **07 · Make conflicting versions easy to compare.** Label the disk version, local text and last successful save. Simulate a second tab editing or deleting the file. Verify Save as copy preserves both available versions and never overwrites the external edit.
 - [x] **08 · Test interruption across a full restart.** With disposable files, terminate the app before a checkpoint, after a confirmed checkpoint and during a save. Record the last recoverable text in each case. Flag any false Saved indicator or loss of a confirmed checkpoint.
 - [x] **09 · Protect unfinished New Note forms.** Test reload and crash after filling the title, folder, tags and body. If adding local recovery, keep it per window, explain where it lives and clear it only on successful creation or confirmed discard. Never create a note automatically.
-- [ ] **10 · Check vault identity on folder replacement.** Replace a synthetic vault at the same path. Confirm the old tab cannot write and inspect whether new sessions can see unrelated settings, history or drafts. Preserve access to legitimate backups before changing identity rules.
+- [x] **10 · Check vault identity on folder replacement.** Replace a synthetic vault at the same path. Confirm the old tab cannot write and inspect whether new sessions can see unrelated settings, history or drafts. Preserve access to legitimate backups before changing identity rules.
 - [ ] **11 · Show local storage usage.** Display revision and draft counts and approximate disk use. Explain plaintext storage and backup steps. Verify viewing totals never deletes or modifies history.
 
 ## Daily use
@@ -103,4 +103,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 06 | 2027-01-01 · `a0846fc` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Compared two sessions, selected one, checked narrow stacking, cancellation and inspection-only access. |
 | 07 | 2027-01-01 · `cee99ed` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Two tabs, removal and rename. Saving a copy preserved both available versions. |
 | 08 | 2027-01-01 · `5c72674` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | See QA full restart checks. Power failure untested. |
-| 09 | 2027-01-01 · `(09)` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Four fields survived reload and a Chrome renderer crash. Creation and confirmed cancel clear the form. Closed tabs are outside scope. |
+| 09 | 2027-01-01 · `fc3222f` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Four fields survived reload and a Chrome renderer crash. Creation and confirmed cancel clear the form. Closed tabs are outside scope. |
+| 10 | 2027-01-01 · `(10)` | 32 Node, 9 Chrome, types, lint, build | Synthetic only | Old tab blocked, new state isolated, original directory reattached. Legacy state preserved for manual recovery. |
