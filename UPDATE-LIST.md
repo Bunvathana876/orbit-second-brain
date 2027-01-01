@@ -114,4 +114,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 17a | 2027-01-01 · `0b7bfcd` | 38 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Relative paths, encoded spaces, root escape and Chrome navigation. |
 | 17b | 2027-01-01 · `219130c` | 39 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Unique line anchors, duplicate and fenced IDs, CRLF preservation and reader scroll. |
 | 17c | 2027-01-01 · `396f5a1` | 40 Node, 9 Chrome, types, lint, build, benchmark | Binary embeds unsupported | Bounded Markdown previews, cycles, remote and escaping paths, exact source comparison. |
-| 18 | 2027-01-01 · 18 | 40 Node, 9 Chrome, types, lint, build | Synthetic only | Selection resets on source change. Denied clipboard kept the exact preview. Source metadata stays out of copied text. |
+| 18 | 2027-01-01 · `b703921` | 40 Node, 9 Chrome, types, lint, build | Synthetic only | Selection resets on source change. Denied clipboard kept the exact preview. Source metadata stays out of copied text. |
+| 19 | 2027-01-01 · 19 | 40 Node, 9 Chrome, types, lint, build | VoiceOver speech for saves and errors | Chrome keyboard-only path, duplicate path search, chooser Escape, edit, save and return passed. Verified status and simulated error alert. |

@@ -38,10 +38,8 @@ export function GlobalSearchModal() {
         dialog.showModal();
       }
       setActiveIndex(0);
-      window.requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      });
+      inputRef.current?.focus();
+      inputRef.current?.select();
     } else if (dialog.open) {
       setReview(false);
       dialog.close();
@@ -96,6 +94,11 @@ export function GlobalSearchModal() {
   }, [searchOpen, activeIndex]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      setSearchOpen(false);
+      return;
+    }
     if (review || e.target !== inputRef.current) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();

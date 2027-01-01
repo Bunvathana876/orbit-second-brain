@@ -744,7 +744,16 @@ async function test() {
       return box && box.y > 0 && box.y < 900;
     });
     assert.equal(read(blockFile), blockText);
-    await open(restart, "Brief", "Projects/East/Brief.md");
+    await restart.keyboard.press("Meta+k");
+    await restart.locator("#orbit-command-input:focus").waitFor();
+    await restart.keyboard.press("Meta+a");
+    await restart.keyboard.type("Projects/East/Brief.md");
+    await button(restart, "Read Projects/East/Brief.md").waitFor();
+    await restart.keyboard.press("Enter");
+    await until(() => restart.evaluate(() =>
+      document.activeElement.getAttribute("role") === "tab" &&
+      getComputedStyle(document.activeElement).outlineStyle !== "none"
+    ));
     await restart.getByText("East team", { exact: true }).first().waitFor();
     await open(restart, "LinkReview", "LinkReview");
     const choose = button(restart, "Project plan · 2 matches");
@@ -753,7 +762,8 @@ async function test() {
     await dialog.waitFor();
     await restart.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await choose.click();
+    assert.ok(await choose.evaluate(el => el === document.activeElement));
+    await restart.keyboard.press("Enter");
     await dialog.getByRole("button", { name: "Projects/West/Brief.md" }).click();
     await restart.getByText("West team", { exact: true }).first().waitFor();
     assert.equal(read(linkSource), originalLink);

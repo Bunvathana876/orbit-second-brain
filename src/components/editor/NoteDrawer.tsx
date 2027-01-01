@@ -68,6 +68,27 @@ export function NoteDrawer() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const readerContainerRef = useRef<HTMLDivElement>(null);
 
+  const drawer = useRef<HTMLElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    if (!drawerOpen) {
+      if (previousFocus.current) {
+        const target = previousFocus.current;
+        previousFocus.current = null;
+        if (target.isConnected) target.focus();
+        if (document.activeElement === document.body)
+          document.querySelector<HTMLButtonElement>('button[aria-label="Search"]')?.focus();
+      }
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      if (drawer.current?.contains(document.activeElement) || document.querySelector("dialog[open]")) return;
+      previousFocus.current ??= document.activeElement as HTMLElement;
+      drawer.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [drawerOpen, selectedNote?.id]);
+
   const liveParsed = useMemo(() => parseFrontmatter(draftContent), [draftContent]);
 
   const [linkQuery, setLinkQuery] = React.useState<string | null>(null);
@@ -186,6 +207,7 @@ export function NoteDrawer() {
 
   return (
     <aside
+      ref={drawer}
       aria-label={`Note reader and editor: ${selectedNote.title}`}
       className={`z-40 flex h-full shrink-0 flex-col border-l border-white/[0.08] bg-orbit-panel text-orbit-text shadow-[-16px_0_48px_rgba(0,0,0,0.55)] ${
         isFullWidth
@@ -661,7 +683,12 @@ export function NoteDrawer() {
               aria-controls={matches.length ? "link-options" : undefined}
               aria-activedescendant={matches[highlight] ? "link-" + highlight : undefined}
               onKeyDown={e => {
-                if (!matches.length || e.nativeEvent.isComposing || composing.current) return;
+                if (e.nativeEvent.isComposing || composing.current) return;
+                if (!matches.length && e.key === "Escape") {
+                  e.preventDefault();
+                  drawer.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+                }
+                if (!matches.length) return;
                 if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                   e.preventDefault();
                   setHighlight((highlight + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);

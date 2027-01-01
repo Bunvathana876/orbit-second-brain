@@ -351,6 +351,7 @@ const OrbitContext = createContext<OrbitContextValue | null>(null);
 
 export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [baseNotes, setBaseNotes] = useState<VaultNote[]>([]);
+  const [saveAnnouncement, setSaveAnnouncement] = useState("");
   const [saveFailure, setSaveFailure] = useState("");
   const [ready, setReady] = useState(false);
   const [webgl, setWebgl] = useState(false);
@@ -1213,6 +1214,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     const contentToSave = draftContentRef.current;
     const ownSessionId = tabSessionIdRef.current;
     try {
+      setSaveAnnouncement("");
       const res = await defaultRepository.saveNote({
         id: selectedNote.id,
         title: selectedNote.title,
@@ -1235,6 +1237,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       if (res.note) {
         setOpenedNote(res.note);
         if (draftContentRef.current === res.note.rawContent) {
+          setSaveAnnouncement("Note saved");
           clearLocalDraft(disk?.getVaultKey(), ownSessionId, selectedNote.id);
           const restoredSession = conflictDraftSessionRef.current;
           if (restoredSession && restoredSession !== ownSessionId) {
@@ -2094,6 +2097,7 @@ ${input.body}
   return (
     <OrbitContext.Provider value={value}>
       <FpsContext.Provider value={fps}>{ready && children}</FpsContext.Provider>
+      <span role="status" className="visually-hidden">{saveAnnouncement}</span>
       {saveFailure && isDirty && !activeConflict && (
         <div
           role="alert"

@@ -60,6 +60,11 @@ dialog::backdrop {
   outline-offset: 2px;
 }
 
+#orbit-markdown-editor:focus-visible {
+  outline: 2px solid #58a6ff;
+  outline-offset: -2px;
+}
+
 /* Quiet midnight scrollbars */
 * {
   scrollbar-width: thin;
