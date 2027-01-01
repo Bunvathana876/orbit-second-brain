@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useOrbit, useUnsavedWarning } from "@/context/OrbitContext";
 import { folderColor, TOP_FOLDERS } from "@/lib/markdown/parser";
+import { weeklyReview } from "@/lib/markdown/weekly";
 import { defaultRepository } from "@/lib/vault/http";
 
 function readCapture(key: string): string[] | false | null {
@@ -276,6 +277,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
 export function WorkspaceModals() {
   const {
     storageLabel,
+    index, isDirty, createNewNote, openNoteInDrawer,
     preferences,
     updatePreferences,
     writable,
@@ -299,6 +301,7 @@ export function WorkspaceModals() {
   const disk =
     defaultRepository.kind === "filesystem" ? defaultRepository : null;
   const [failure, setFailure] = useState("");
+  const review = settingsOpen ? weeklyReview(index.notes, preferences.journalFolder) : null;
   const [usage, setUsage] = useState("");
   const [history, setHistory] = useState<string[] | null>(null);
   const [working, setWorking] = useState(false);
@@ -464,6 +467,37 @@ export function WorkspaceModals() {
                 <p>Use {"{{date}}"} for the local date. Leave blank for the default. Only new notes use this template.</p>
                 <button type="submit" className="text-orbit-accent">Save daily settings</button>
               </form>
+            </details>
+          )}
+          {review && (
+            <details className="rounded-xl bg-orbit-elevated p-3">
+              <summary className="cursor-pointer">Weekly review · {review.title}</summary>
+              {!review.days.length && <p>No daily notes in this journal for Monday through Sunday.</p>}
+              {review.days.map(({ note, items }) => (
+                <div key={note.id} className="mt-2">
+                  <button className="text-orbit-accent" onClick={() => {
+                    setSettingsOpen(false);
+                    openNoteInDrawer(note.id, "read");
+                  }}>{note.title}</button>
+                  {items.map((item, i) => (
+                    <button key={i} className="block break-all text-left text-xs" onClick={() => {
+                      setSettingsOpen(false);
+                      openNoteInDrawer(note.id, "read");
+                    }}>{item} ↗</button>
+                  ))}
+                </div>
+              ))}
+              {writable && datasetScale === "demo" && review.days.length > 0 && (
+                <button className="mt-3 text-orbit-accent disabled:opacity-50" disabled={working || isDirty}
+                  onClick={() => {
+                    if (!window.confirm("Create this review or open the existing review unchanged?")) return;
+                    void run(async () => {
+                      await createNewNote({ title: review.title, folder: preferences.journalFolder,
+                        tags: ["weekly"], body: review.body, openExisting: true });
+                      setSettingsOpen(false);
+                    });
+                  }}>Create or open review</button>
+              )}
             </details>
           )}
           {failure && (

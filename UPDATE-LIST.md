@@ -49,7 +49,7 @@ Try one short routine in the demo for three days. Capture an idea, link it to a 
 - [x] **13 · Find broken connections.** List unresolved targets, missing headings and ambiguous links separately. Jump to the source line. Ignore fenced code. Review a proposed correction before changing Markdown.
 - [x] **14 · Make search easier to repeat.** Combine the current folder and tag filters with an optional saved search. Reopening it should restore filters while reflecting new and deleted notes.
 - [x] **15 · Match daily-note preferences.** Allow a chosen journal folder and a simple local template. Keep the current default. Test midnight, nested folders and repeated Today clicks without duplicating or overwriting a note.
-- [ ] **16 · Add a weekly review.** Preview the week's daily notes, unfinished checkboxes and unresolved links. Link each item to its source. Create a review note only after confirmation and handle a second run without duplicate entries.
+- [x] **16 · Add a weekly review.** Preview the week's daily notes, unfinished checkboxes and unresolved links. Link each item to its source. Create a review note only after confirmation and handle a second run without duplicate entries.
 - [ ] **17 · Improve Markdown compatibility one case at a time.** Start with relative links, then block references, then local embeds. Use separate fixtures and commits. Preserve raw Markdown, keep remote resources inert and prevent paths from escaping the vault.
 - [ ] **18 · Make agent handoffs easier to audit.** Show source names and selected excerpt sizes before copying. Verify switching notes cannot include a previous selection and clipboard denial leaves the preview intact. Keep every transfer manual.
 
@@ -109,4 +109,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 12 | 2027-01-01 · `bbe47f7` | 34 Node, 9 Chrome, types, lint, build | Synthetic only | Benchmark passed. Chrome keyboard, undo, folder, duplicate and alias checks passed with simulated Khmer composition. |
 | 13 | 2027-01-01 · `cb70566` | 34 Node, 9 Chrome, types, lint, build | Synthetic only | Verified three categories, fenced code exclusion, proposal preview and exact line selection. Edits remain manual. |
 | 14 | 2027-01-01 · `3a92a03` | 35 Node, 9 Chrome, types, lint, build | Synthetic only | Chrome reload restored filters and updated results after additions and deletion. |
-| 15 | 2027-01-01 · `(15)` | 36 Node, 9 Chrome, types, lint, build | Synthetic only | Midnight, nested path, template and repeated Today checks passed. |
+| 15 | 2027-01-01 · `1cfb596` | 36 Node, 9 Chrome, types, lint, build | Synthetic only | Midnight, nested path, template and repeated Today checks passed. |
+| 16 | 2027-01-01 · `(16)` | 37 Node, 9 Chrome, types, lint, build | Synthetic only | Local Monday to Sunday across years, cancellation, source links and repeat creation checked. |

@@ -18,6 +18,7 @@ import {
   preserveLineEndings,
   updateVaultIndex,
 } from "../src/lib/markdown/parser.ts";
+import { weeklyReview } from "../src/lib/markdown/weekly.ts";
 import { searchNotes } from "../src/lib/markdown/search.ts";
 import {
   computeGraphNeighborhood,
@@ -240,6 +241,17 @@ test("vault boundaries, read-only mode, links and settings validation", async (t
   assert.equal(fs.readFileSync(outside, "utf8"), "untouched");
   fs.linkSync(outside, path.join(config.vault, "hard.md"));
   await assert.rejects(repo.getNote("hard.md"));
+});
+
+test("weekly review crosses years and excludes done, fenced and older tasks", async t => {
+  const { repo } = setup(t);
+  for (const title of ["2026-12-27", "2026-12-28", "2027-01-03", "2027-01-04"])
+    await repo.saveNote({ title, folder: "Journal", rawContent:
+      "- [ ] pending\n- [x] done\n[[Missing]]\n~~~\n- [ ] ignored\n~~~" });
+  const result = weeklyReview(buildVaultIndex(await repo.listNotes()).notes, "Journal", new Date(2027, 0, 1));
+  assert.equal(result.title, "Week of 2026-12-28");
+  assert.deepEqual(result.days.map(d => d.note.title), ["2026-12-28", "2027-01-03"]);
+  assert.deepEqual(result.days[0].items, ["- [ ] pending", "- Check `[[Missing]]`"]);
 });
 
 test("daily settings respect midnight and preserve an existing nested journal", async t => {

@@ -244,6 +244,11 @@ export class DemoVaultRepository implements VaultRepository {
       }
     }
 
+    if (input.openExisting) {
+      const existing = notes.find(n => n.path.toLowerCase() === targetPath.toLowerCase());
+      if (existing) return { note: existing };
+    }
+
     // Creating a new note — ensure collision-free filename
     let finalTitle = safeTitle;
     let finalPath = targetPath;

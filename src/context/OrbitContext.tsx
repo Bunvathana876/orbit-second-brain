@@ -319,6 +319,7 @@ interface OrbitContextValue {
     folder: TopFolder;
     tags: string[];
     body: string;
+    openExisting?: boolean;
   }) => Promise<VaultNote>;
   openNewNoteModal: (prefillTitle?: string, folder?: TopFolder) => void;
   closeNewNoteModal: () => void;
@@ -1669,6 +1670,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       folder: TopFolder;
       tags: string[];
       body: string;
+      openExisting?: boolean;
     }): Promise<VaultNote> => {
       const today = getLocalTodayDateString();
       const tags = input.tags
@@ -1687,6 +1689,7 @@ ${input.body}
       const { note } = await defaultRepository.saveNote({
         title: input.title,
         folder: input.folder,
+        openExisting: input.openExisting,
         rawContent,
       });
       if (!note) throw new Error("Could not create note.");
@@ -1694,7 +1697,7 @@ ${input.body}
       rememberNote(note);
       applySelectAndSyncEditor(note.id, true, "edit", note);
       setNewNoteOpen(false);
-      showToast(`Created ${note.path}`);
+      showToast(`${input.openExisting ? "Opened" : "Created"} ${note.path}`);
       return note;
     },
     [applySelectAndSyncEditor, rememberNote, showToast]
