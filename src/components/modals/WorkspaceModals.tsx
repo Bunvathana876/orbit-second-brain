@@ -13,26 +13,68 @@ import { useOrbit, useUnsavedWarning } from "@/context/OrbitContext";
 import { folderColor, TOP_FOLDERS } from "@/lib/markdown/parser";
 import { defaultRepository } from "@/lib/vault/http";
 
+function readCapture(key: string): string[] | false | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (raw === null) return null;
+    const fields: unknown = JSON.parse(raw);
+    if (Array.isArray(fields) && fields.length === 4 && fields.every(v => typeof v === "string"))
+      return fields as string[];
+  } catch {
+    // Keep the existing entry intact if storage is unavailable or corrupt.
+  }
+  return false;
+}
+
 function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
   const {
     index,
+    showToast,
     newNotePrefillTitle: prefillTitle,
     newNotePrefillFolder: prefillFolder,
     closeNewNoteModal,
     createNewNote,
   } = useOrbit();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [title, setTitle] = useState(prefillTitle);
-  const [folder, setFolder] = useState(prefillFolder);
-  const [tagsInput, setTagsInput] = useState("");
-  const [bodyInput, setBodyInput] = useState("");
+  const key = "orbit.capture.v1:" + (defaultRepository.kind === "filesystem"
+    ? defaultRepository.getVaultKey()
+    : "browser-demo");
+  const [stored] = useState(() => readCapture(key));
+  const [title, setTitle] = useState(stored ? stored[0] : prefillTitle);
+  const [folder, setFolder] = useState(stored ? stored[1] : prefillFolder);
+  const [tagsInput, setTagsInput] = useState(stored ? stored[2] : "");
+  const [bodyInput, setBodyInput] = useState(stored ? stored[3] : "");
   const [failure, setFailure] = useState("");
   const [working, setWorking] = useState(false);
+  const [storageError, setStorageError] = useState(stored === false);
+  const hasCapture = !!stored || title !== prefillTitle || folder !== prefillFolder || !!tagsInput || !!bodyInput;
+  const touched = useRef(false);
 
-  const hasCapture =
-    title !== prefillTitle || !!tagsInput || !!bodyInput;
-  const canCancel = () =>
-    !working && (!hasCapture || window.confirm("Discard this new note?"));
+  useEffect(() => {
+    if (stored === false || (!hasCapture && !touched.current)) return;
+    touched.current = true;
+    try {
+      sessionStorage.setItem(key, JSON.stringify([title, folder, tagsInput, bodyInput]));
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }, [bodyInput, folder, hasCapture, key, stored, tagsInput, title]);
+
+  function clearCapture() {
+    if (stored === false) return;
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      showToast("Could not clear the saved form in this tab.");
+    }
+  }
+
+  function cancel() {
+    if (working || (hasCapture && !window.confirm("Discard this new note?"))) return;
+    clearCapture();
+    closeNewNoteModal();
+  }
   useUnsavedWarning(hasCapture);
 
   useEffect(() => {
@@ -57,6 +99,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
           .filter(Boolean),
         body: bodyInput,
       });
+      clearCapture();
     } catch (error) {
       setFailure(
         error instanceof Error ? error.message : "Vault operation failed."
@@ -71,7 +114,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
       ref={dialogRef}
       onCancel={(e) => {
         e.preventDefault();
-        if (canCancel()) closeNewNoteModal();
+        cancel();
       }}
       aria-labelledby="orbit-new-note-title"
       className="m-auto w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
@@ -100,9 +143,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
             <button
               type="button"
               disabled={working}
-              onClick={() => {
-                if (canCancel()) closeNewNoteModal();
-              }}
+              onClick={cancel}
               aria-label="Close new note dialog"
               className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
             >
@@ -110,6 +151,12 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
             </button>
           </div>
 
+          <p role="status" className="text-xs text-orbit-secondary">
+            {storageError
+              ? "Form recovery unavailable. Keep this tab open."
+              : (stored ? "Form restored. " : "") +
+                "Unfinished forms stay in this tab’s session storage. Reopen New note after a reload. Closing the tab can erase the form."}
+          </p>
           <div>
             <label
               htmlFor="new-note-title-input"
@@ -207,9 +254,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
             <button
               type="button"
               disabled={working}
-              onClick={() => {
-                if (canCancel()) closeNewNoteModal();
-              }}
+              onClick={cancel}
               className="h-8 rounded-lg px-3 text-[13px] text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
             >
               Cancel

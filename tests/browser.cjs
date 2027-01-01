@@ -463,6 +463,16 @@ async function test() {
     await editorTab.locator("#new-note-title-input").fill("RapidNote");
     await editorTab.locator("#new-note-folder-select").fill("Projects/Rapid");
     await editorTab.locator("#new-note-body-textarea").fill("First rapid note [[PrefillTarget]]");
+    await editorTab.locator("#new-note-tags-input").fill("rapid, second");
+    editorTab.once("dialog", d => d.accept());
+    await editorTab.reload();
+    await button(editorTab, "Local vault").waitFor();
+    await button(editorTab, /New note/).click();
+    assert.equal(await editorTab.locator("#new-note-title-input").inputValue(), "RapidNote");
+    assert.equal(await editorTab.locator("#new-note-folder-select").inputValue(), "Projects/Rapid");
+    assert.equal(await editorTab.locator("#new-note-tags-input").inputValue(), "rapid, second");
+    assert.equal(await editorTab.locator("#new-note-body-textarea").inputValue(), "First rapid note [[PrefillTarget]]");
+    assert.ok(!fs.existsSync(path.join(vault, "Projects/Rapid/RapidNote.md")));
     await button(editorTab, "Create note").click();
     const rapid1 = path.join(vault, "Projects/Rapid/RapidNote.md");
     await until(() => fs.existsSync(rapid1));
