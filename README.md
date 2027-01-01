@@ -98,7 +98,7 @@ npm run benchmark
 npm run build
 ```
 
-Run `npm start` to serve the production build on loopback. For the seven browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
+Run `npm start` to serve the production build on loopback. For the nine browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
 
 ```sh
 tools="$(mktemp -d)"
@@ -118,10 +118,14 @@ Discovery skips hidden entries and symlinks. The note limit is 8 MiB. Complex YA
 
 ## Roadmap
 
+See the [prioritized update list](UPDATE-LIST.md) for what to do next, how to verify each task and which ideas to try later.
+
 | Phase | Status | Scope |
 | --- | --- | --- |
 | 1–3 | Complete | Local Markdown storage, editing, indexing and integration tests |
 | 3.5–4.1 | Complete | Three redesigned maps and UI approval |
 | 4.2–4.2.2 | Complete | Data protection, recovery corrections and window isolation |
-| 4.3 | Planned | Verify a protected backup and an independent test copy locally |
+| 4.3 | Restore verified | Verify a protected backup and an independent test copy locally |
 | 4.4 | Planned | Inspect only the copy in read-only mode and verify it remains unchanged |
+| 4.4.1 | Complete on synthetic data | Distinguish duplicate titles and choose ambiguous WikiLink destinations |
+| 4.5D.1 | Complete on synthetic data | Fix New Note reopening and isolate undo history per note |

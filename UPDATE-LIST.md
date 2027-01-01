@@ -1,0 +1,101 @@
+# Orbit update list
+
+**Start with 01.** Prove you can restore a backup. Then browse a separate copy in read-only mode and prove its contents stayed identical. The first product improvement I recommend is **05, a report that explains missing notes**. A skipped note can look like a broken link or a missing star.
+
+[Next steps](#next-steps) · [Reliability](#reliability) · [Daily use](#daily-use) · [Maps and accessibility](#maps-and-accessibility) · [Performance](#performance-and-maintenance) · [Ideas](#ideas-to-try-later) · [Verification](#finishing-one-task)
+
+## Where Orbit stands
+
+| Evidence | What it establishes |
+| --- | --- |
+| [Latest QA](docs/QA.md#follow-up-verification) through `caa9b33` | 31 Node tests and nine Chrome checks passed on synthetic data. Typecheck, lint, production build and benchmark passed. |
+| [Data protection](docs/PHASE-4.2-DATA-PROTECTION.md) | Each window has its own draft checkpoints. Stale edits can be saved as copies. A crash before a checkpoint can still lose text. |
+| [Duplicate titles and editing](docs/QA.md#phase-441--duplicate-titles-and-ambiguous-links) | Search distinguishes same-named files. Ambiguous links offer a choice. New Note opens with fresh state and undo history stays with its note. |
+| [Known limits](docs/KNOWN-LIMITATIONS.md) | Another editor can hold changes Orbit cannot see. Use one editor per note. Keep the original vault disconnected. |
+
+The numbers below give a suggested work order. Unchecked items are proposals or checks awaiting evidence. Private checks apply only to the tested snapshot. Repeat them for any new vault.
+
+## Next steps
+
+### 01–03 · Your private checklist
+
+These steps are optional if you only use the demo. You can work on 04 onward with synthetic notes at any time. Keep private copies, filenames, comparison output and screenshots out of Git.
+
+- [x] **01 · Verify a backup and a restore (4.3).** Save and quit both apps. Follow [Backup and recovery](docs/BACKUP-RECOVERY.md) to preserve the entire vault, hidden configuration, attachments and any existing Orbit state. Restore into a new location. Compare the notes and state separately. **Pass when** both comparisons finish successfully with no content differences, and you can open representative restored files.
+- [ ] **02 · Inspect an independent copy (4.4).** Follow [the read-only procedure, section 7](docs/PHASE-4.2-DATA-PROTECTION.md#7-instructions-for-safely-testing-a-separate-vault-copy-next-phase). Use a fresh state folder, browser demo off and writes disabled. Confirm **Read-only** before browsing. Try an English and a Khmer query, a nested path, an ambiguous link, a heading, a backlink and all three maps. Verify editing, creation and recovery writes are blocked. **Pass when** the expected notes are accounted for and a comparison against the verified backup after shutdown reports no differences.
+- [ ] **03 · Record the outcome privately.** Keep the date, build commit, counts, comparison result and any failed steps. Reproduce problems with invented notes before sharing them. **Stop** if the badge is wrong, a comparison fails, an unexpected write succeeds or a note goes missing without explanation. Keep the backup intact. Passing this check leaves the original disconnected.
+
+### First development task
+
+- [ ] **04 · Automate the read-only comparison.** Extend [the Chrome suite](tests/browser.cjs) around its existing read-only restart. Snapshot relative paths and file bytes in the synthetic vault immediately before restart. Include a nested note, hidden configuration and a non-Markdown attachment. Browse, open the chooser, inspect recovery and stop the server. Compare the entire fixture, excluding the separate state directory. **Pass when** a deliberate test-only addition, deletion or edit makes the comparison fail, and a normal run leaves the fixture identical. Keep this change in its own commit.
+
+## Reliability
+
+Work through these in order. Give any reproduced data-loss bug priority over the rest.
+
+- [ ] **05 · Explain skipped notes.** Expand the existing count into a local report with a reason and a safe next step for each supported failure category. Keep filesystem details behind the server. Test invalid UTF-8, an oversized file and an unreadable folder. Counts must reconcile without exposing absolute paths or note text in logs.
+- [ ] **06 · Preview recovery before choosing.** In the note drawer, show the saved text and chosen checkpoint side by side, or stacked on narrow screens. Let the reader inspect multiple drafts by time. Cancel must change nothing. Read-only mode must allow inspection only.
+- [ ] **07 · Make conflicting versions easy to compare.** Label the disk version, local text and last successful save. Simulate a second tab editing or deleting the file. Verify Save as copy preserves both available versions and never overwrites the external edit.
+- [ ] **08 · Test interruption across a full restart.** With disposable files, terminate the app before a checkpoint, after a confirmed checkpoint and during a save. Record the last recoverable text in each case. Flag any false Saved indicator or loss of a confirmed checkpoint.
+- [ ] **09 · Protect unfinished New Note forms.** Test reload and crash after filling the title, folder, tags and body. If adding local recovery, keep it per window, explain where it lives and clear it only on successful creation or confirmed discard. Never create a note automatically.
+- [ ] **10 · Check vault identity on folder replacement.** Replace a synthetic vault at the same path. Confirm the old tab cannot write and inspect whether new sessions can see unrelated settings, history or drafts. Preserve access to legitimate backups before changing identity rules.
+- [ ] **11 · Show local storage usage.** Display revision and draft counts and approximate disk use. Explain plaintext storage and backup steps. Verify viewing totals never deletes or modifies history.
+
+## Daily use
+
+Try one short routine in the demo for three days. Capture an idea, link it to a project, find it again the next day and review the week. Record which step takes the most effort. Move the matching item up.
+
+- [ ] **12 · Insert WikiLinks as you type.** On typing `[[`, show title, alias and folder matches. Insert a path for duplicate titles. Check arrows, Enter, Escape, undo and Khmer input composition.
+- [ ] **13 · Find broken connections.** List unresolved targets, missing headings and ambiguous links separately. Jump to the source line. Ignore fenced code. Review a proposed correction before changing Markdown.
+- [ ] **14 · Make search easier to repeat.** Combine the current folder and tag filters with an optional saved search. Reopening it should restore filters while reflecting new and deleted notes.
+- [ ] **15 · Match daily-note preferences.** Allow a chosen journal folder and a simple local template. Keep the current default. Test midnight, nested folders and repeated Today clicks without duplicating or overwriting a note.
+- [ ] **16 · Add a weekly review.** Preview the week's daily notes, unfinished checkboxes and unresolved links. Link each item to its source. Create a review note only after confirmation and handle a second run without duplicate entries.
+- [ ] **17 · Improve Markdown compatibility one case at a time.** Start with relative links, then block references, then local embeds. Use separate fixtures and commits. Preserve raw Markdown, keep remote resources inert and prevent paths from escaping the vault.
+- [ ] **18 · Make agent handoffs easier to audit.** Show source names and selected excerpt sizes before copying. Verify switching notes cannot include a previous selection and clipboard denial leaves the preview intact. Keep every transfer manual.
+
+## Maps and accessibility
+
+Keep the approved map design. Improve navigation and legibility before adding effects.
+
+- [ ] **19 · Complete a keyboard-only session.** Open search, choose a duplicate title, read a link, dismiss the chooser, edit and return. Verify visible focus, focus restoration, Escape behavior and VoiceOver announcements for saves and errors.
+- [ ] **20 · Test the narrow layout on real devices.** Check Safari on Mac and a phone with its keyboard open. Confirm Create, Cancel, conflict actions and the editor remain reachable in portrait and landscape. Record simulated and physical results separately.
+- [ ] **21 · Check motion and fallback behavior.** Try reduced motion, pause, a background tab and WebGL unavailable. Verify explicit navigation still works and List view can reach the same notes.
+- [ ] **22 · Improve crowded graphs.** Use long Khmer labels, duplicate titles and a hub with dozens of neighbors. Keep the selected note legible and clickable. Verify Focus → Back restores camera, filters and selection.
+- [ ] **23 · Explain graph connections.** Let readers inspect the source sentence for a real edge and distinguish it from decorative lines. Confirm repeated links share one edge while retaining every backlink occurrence.
+
+## Performance and maintenance
+
+- [ ] **24 · Measure real interaction delays.** Repeat [the benchmark](docs/PERFORMANCE.md) with 100, 1,000, 5,000 and 10,000 notes. Add uneven folders, long notes and dense links. Measure time to usable search, map switch stalls and memory after repeated switches on the same machine.
+- [ ] **25 · Optimize the measured bottleneck.** If polling dominates, measure changed bytes and scan time. If Graph blocks input, measure layout time separately. Change one cause, rerun 24 and keep the change only if the same workload improves without stale results or broken navigation.
+- [ ] **26 · Make a clean checkout repeatable.** Run the documented setup with Node 24 in an isolated workspace. Verify the demo starts with 22 notes and the browser suite runs without a personal configuration. Reconcile stale setup and handoff instructions without rewriting historical results.
+- [ ] **27 · Replace deprecated lint tooling.** Preserve the existing checks when moving away from `next lint`. Run the old and new commands on the same source and a temporary intentional violation. Confirm both catch it before removing the old command.
+- [ ] **28 · Run a longer local trial.** On synthetic data, alternate editing, searching, switching maps, sleep/wake and restarting for several sessions. Record missing drafts, slow actions and memory growth. Reproduce each failure independently before changing the app.
+
+## Ideas to try later
+
+Pick one when you can name a recurring problem it solves. Each row suggests a small first experiment.
+
+| If you often… | Try first |
+| --- | --- |
+| Lose your place after switching projects | Save a named local view with the selected note, camera and filters. Handle a deleted note gracefully. |
+| Forget unconnected ideas | Show notes with no resolved links and let the reader dismiss intentional standalone notes. |
+| Wonder how two ideas connect | Show the shortest path through resolved links with a source excerpt for each step. |
+| Repeat the same note structure | Offer local meeting, study and project templates with a preview. |
+| Need a quieter writing space | Try a distraction-free editor with save and conflict indicators always visible. |
+| Search by meaning and miss exact words | Collect ten difficult example queries. Compare alias and keyword improvements before considering an optional local semantic index. |
+| Collect many attachments | Start with a read-only list of missing local attachment references. Never delete files from this report. |
+| Need to rename or move notes | Prototype a dry-run report of affected links, collisions and unresolved references. Defer writes until rollback has been tested. |
+
+Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and automatic history deletion outside this plan. Each would change the current privacy or recovery model.
+
+## Finishing one task
+
+1. Select one numbered item. Write down the behavior you expect and reproduce the current problem with synthetic notes outside the repository.
+2. Make the smallest change that solves it. Add a regression test for a bug. Preserve loopback access, file boundaries, stale-write checks and recovery.
+3. Run `npm test`, `npm run typecheck` and `npm run lint`. Stop the development server before `npm run build`. Follow [QA](docs/QA.md) for Chrome checks. Run `npm run benchmark` for index or layout changes.
+4. Review the diff and record the outcome, untested cases and commit in the task's evidence. Check the box only after its acceptance check passes. Keep private verification records local.
+5. Move to the next item. If a check fails, keep the item open and record the smallest reproducible example.
+
+| Item | Date and build | Checks passed | Still unverified | Evidence |
+| --- | --- | --- | --- | --- |
+| 04 | — | — | — | — |
