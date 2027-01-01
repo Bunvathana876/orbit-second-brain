@@ -4,6 +4,7 @@ import type {
   DurableDraft,
   OrbitPreferences,
   SaveNoteInput,
+  SkipCounts,
   VaultNote,
   VaultRepository,
 } from "@/types/orbit";
@@ -15,6 +16,7 @@ interface Snapshot {
   writable: boolean;
   notes?: VaultNote[];
   skipped: number;
+  skipReasons: SkipCounts;
   revision: string;
 }
 

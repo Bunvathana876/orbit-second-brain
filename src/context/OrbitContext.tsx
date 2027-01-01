@@ -21,6 +21,8 @@ import {
   MapMode,
   OrbitPreferences,
   SceneCameraPreset,
+  SkipCounts,
+  SkipReason,
   TopFolder,
   VaultConflict,
   VaultIndex,
@@ -40,6 +42,15 @@ import { defaultRepository } from "@/lib/vault/http";
 const disk = defaultRepository.kind === "filesystem" ? defaultRepository : null;
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Vault operation failed.";
+
+const skipHelp: Record<SkipReason, string> = {
+  encoding: "Invalid UTF-8. Convert a separate copy to UTF-8.",
+  oversized: "Over 8 MiB. Split a copy into smaller notes.",
+  linked: "Hard-linked or special file. Use an independent regular file.",
+  unsupported: "Unsupported name or path. Check a copy for colons or outer spaces.",
+  file: "Unavailable file. Check access and refresh after syncing.",
+  folder: "Unavailable folder. Check access. Its contents were not counted.",
+};
 
 const LOCAL_DRAFT_PREFIX = "orbit.draft.v2:";
 const MAX_LOCAL_DRAFT_CHARS = 3_500_000;
@@ -339,7 +350,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [saveFailure, setSaveFailure] = useState("");
   const [ready, setReady] = useState(false);
   const [webgl, setWebgl] = useState(false);
-  const [skipped, setSkipped] = useState(0);
+  const [skipped, setSkipped] = useState<SkipCounts | null>(null);
   const [loadError, setLoadError] = useState("");
   const [deletedNote, setDeletedNote] = useState<IndexedNote | null>(null);
   const revision = useRef<string | undefined>(undefined);
@@ -447,7 +458,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         defaultRepository.getPreferences(),
       ]);
       if (!mounted) return;
-      setSkipped(snapshot?.skipped ?? 0);
+      setSkipped(snapshot?.skipped ? snapshot.skipReasons : null);
       setBaseNotes(loadedNotes);
       setFavorites(loadedFavs);
 
@@ -586,7 +597,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
           return;
         revision.current = result.revision;
         if (result.notes) applySnapshot.current(result.notes);
-        setSkipped(result.skipped);
+        setSkipped(result.skipped ? result.skipReasons : null);
         setLoadError("");
       } catch (error) {
         if (!stopped) setLoadError(errorMessage(error));
@@ -2065,14 +2076,18 @@ ${input.body}
           {saveFailure} Autosave paused. Press Save to retry.
         </div>
       )}
-      {skipped > 0 && !loadError && (
-        <div
-          role="status"
-          className="fixed bottom-12 left-1/2 z-50 -translate-x-1/2 rounded bg-orbit-panel p-2 text-xs text-orbit-journal"
-        >
-          Skipped {skipped} unreadable or unsupported Markdown file(s). Check
-          encoding, links, names and size.
-        </div>
+      {skipped && !loadError && (
+        <details className="fixed bottom-12 left-1/2 z-50 max-h-[60dvh] w-max max-w-[90vw] -translate-x-1/2 overflow-auto rounded bg-orbit-panel p-3 text-xs text-orbit-journal">
+          <summary className="cursor-pointer">
+            Skipped entries · {Object.values(skipped).reduce((sum, n) => sum + n, 0)}
+          </summary>
+          <ul className="mt-2 space-y-2 text-orbit-text">
+            {(Object.keys(skipped) as SkipReason[]).map(reason => (
+              <li key={reason}>{skipped[reason]} × {skipHelp[reason]}</li>
+            ))}
+          </ul>
+          <p className="mt-2">Hidden paths and symbolic links are excluded by design.</p>
+        </details>
       )}
       {loadError && (
         <div

@@ -88,6 +88,9 @@ export interface NoteHeading {
   line: number;
 }
 
+export type SkipReason = "encoding" | "oversized" | "linked" | "unsupported" | "file" | "folder";
+export type SkipCounts = Partial<Record<SkipReason, number>>;
+
 export interface VaultNote {
   /** Vault-relative path without leading slash, e.g. "Projects/NovaChat.md" */
   id: string;

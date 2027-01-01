@@ -644,6 +644,7 @@ async function test() {
     fs.writeFileSync(path.join(vault, ".obsidian/app.json"), "{}");
     const attachment = path.join(vault, "Projects/Test/sample.bin");
     const bytes = Buffer.from([0, 255, 13, 10]);
+    fs.writeFileSync(path.join(vault, "invalid.md"), Buffer.from([255]));
     const withoutAttachment = vaultSnapshot();
     fs.writeFileSync(attachment, bytes);
     const withAttachment = vaultSnapshot();
@@ -659,6 +660,10 @@ async function test() {
     const restart = await context.newPage();
     await restart.goto(url);
     await button(restart, "Read-only").waitFor();
+    const report = restart.locator("summary").filter({ hasText: "Skipped entries · 1" });
+    await report.click();
+    await restart.getByText(/Invalid UTF-8. Convert/).waitFor();
+    await report.click();
     await open(restart, "WindowIso", "WindowIso");
     await restart.getByText(/Read-only · Draft preserved/).waitFor();
     assert.equal(

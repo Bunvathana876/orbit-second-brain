@@ -8,6 +8,8 @@ import type {
   DurableDraft,
   OrbitPreferences,
   SaveNoteInput,
+  SkipCounts,
+  SkipReason,
   VaultConflict,
   VaultNote,
   VaultRepository,
@@ -15,13 +17,20 @@ import type {
 import { buildDraft, DEFAULT_PREFERENCES } from "./repository.ts";
 import { DEFAULT_FAVORITE_IDS, DEMO_VAULT_NOTES } from "./demoVaultData.ts";
 
-export class VaultError extends Error {}
+export class VaultError extends Error {
+  readonly reason: SkipReason;
+  constructor(message: string, reason: SkipReason = "unsupported") {
+    super(message);
+    this.reason = reason;
+  }
+}
 
 function check(
   condition: unknown,
-  message = "Invalid vault request."
+  message = "Invalid vault request.",
+  reason?: SkipReason
 ): asserts condition {
-  if (!condition) throw new VaultError(message);
+  if (!condition) throw new VaultError(message, reason);
 }
 
 const digest = (value: string) =>
@@ -83,9 +92,10 @@ function readText(file: string) {
     const info = fs.fstatSync(fd);
     check(
       info.isFile() && info.nlink === 1,
-      "Linked and special files are blocked."
+      "Linked and special files are blocked.",
+      "linked"
     );
-    check(info.size <= maxSize, "A file exceeds the 8 MiB limit.");
+    check(info.size <= maxSize, "A file exceeds the 8 MiB limit.", "oversized");
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       fs.readFileSync(fd)
     );
@@ -232,7 +242,7 @@ export class FilesystemRepository implements VaultRepository {
   readonly vaultKey: string;
   readonly demo: boolean;
   readonly writable: boolean;
-  private skipped = 0;
+  private skipReasons: SkipCounts = {};
   private cache = new Map<string, { stamp: string; note: VaultNote }>();
 
   constructor(config: { dataDir: string; vault?: string; writable?: boolean }) {
@@ -289,7 +299,8 @@ export class FilesystemRepository implements VaultRepository {
     if (!info) return null;
     check(
       info.isFile() && info.nlink === 1,
-      "Linked and special files are blocked."
+      "Linked and special files are blocked.",
+      "linked"
     );
     const stamp = [info.ino, info.size, info.mtimeMs, info.ctimeMs].join(":");
     const previous = this.cache.get(id);
@@ -312,7 +323,17 @@ export class FilesystemRepository implements VaultRepository {
 
   async listNotes() {
     this.checkRoot();
-    this.skipped = 0;
+    const counts: SkipCounts = {};
+    this.skipReasons = counts;
+    function skip(error: unknown, kind: "folder" | "file") {
+      const code = (error as NodeJS.ErrnoException).code;
+      let reason: SkipReason;
+      if (error instanceof VaultError) reason = error.reason;
+      else if (code === "ERR_ENCODING_INVALID_ENCODED_DATA") reason = "encoding";
+      else if (["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes(code ?? "")) reason = kind;
+      else throw error;
+      counts[reason] = (counts[reason] ?? 0) + 1;
+    }
     const notes: VaultNote[] = [];
     const walk = (parts: string[]) => {
       const folder = directory(this.root, parts);
@@ -322,13 +343,7 @@ export class FilesystemRepository implements VaultRepository {
           try {
             walk([...parts, item.name]);
           } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (
-              !(error instanceof VaultError) &&
-              !["EACCES", "EPERM", "ENOENT", "ENOTDIR"].includes(code ?? "")
-            )
-              throw error;
-            this.skipped++;
+            skip(error, "folder");
           }
         } else if (item.isFile() && /\.md$/i.test(item.name)) {
           const id = [...parts, item.name].join("/");
@@ -337,18 +352,7 @@ export class FilesystemRepository implements VaultRepository {
             const note = this.readNote(id, true);
             if (note) notes.push(note);
           } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (
-              !(error instanceof VaultError) &&
-              ![
-                "ERR_ENCODING_INVALID_ENCODED_DATA",
-                "EACCES",
-                "EPERM",
-                "ENOENT",
-              ].includes(code ?? "")
-            )
-              throw error;
-            this.skipped++;
+            skip(error, "file");
           }
         }
       }
@@ -366,7 +370,8 @@ export class FilesystemRepository implements VaultRepository {
     );
     return {
       revision,
-      skipped: this.skipped,
+      skipped: Object.values(this.skipReasons).reduce((sum, n) => sum + n, 0),
+      skipReasons: this.skipReasons,
       notes: previous === revision ? undefined : notes,
       demo: this.demo,
       writable: this.writable,

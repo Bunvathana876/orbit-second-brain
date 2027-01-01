@@ -386,6 +386,16 @@ test("unreadable and hard-linked notes are counted without losing healthy notes"
   fs.linkSync(foreign, path.join(config.vault, "linked.md"));
   const snapshot = await repo.snapshot();
   assert.equal(snapshot.skipped, 2);
+  assert.deepEqual(snapshot.skipReasons, { encoding: 1, linked: 1 });
+  const large = path.join(config.vault, "large.md");
+  fs.writeFileSync(large, "private fixture");
+  fs.truncateSync(large, 8 * 1024 * 1024 + 1);
+  const report = await repo.snapshot(snapshot.revision);
+  assert.equal(report.skipped, 3);
+  assert.deepEqual(report.skipReasons, { encoding: 1, linked: 1, oversized: 1 });
+  assert.equal(report.notes, undefined);
+  assert.ok(!JSON.stringify(report).includes(config.vault));
+  assert.ok(!JSON.stringify(report).includes("private fixture"));
   assert.equal(snapshot.notes.length, 1);
   await assert.rejects(repo.getNote("linked.md"));
   fs.writeFileSync(path.join(config.vault, "bad.md"), "fixed");
@@ -988,7 +998,8 @@ test("phase 4.2 unreadable/odd subdirectories and corrupt settings.json do not b
   }
   assert.equal(snap.notes.length, 1);
   assert.equal(snap.notes[0].id, "Projects/Healthy.md");
-  assert.ok(snap.skipped >= 2);
+  assert.equal(snap.skipped, 2);
+  assert.deepEqual(snap.skipReasons, { unsupported: 1, folder: 1 });
 
   // Corrupt settings.json is moved aside as backup and falls back to defaults
   const settingsFile = path.join(repo.state, "settings.json");
