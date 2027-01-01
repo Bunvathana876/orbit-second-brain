@@ -152,6 +152,25 @@ async function test() {
     await p.locator("footer").getByText("1 link", { exact: true }).waitFor();
     for (const mode of ["Galaxy", "Black hole", "Graph"]) await tab(p, mode);
     await p.waitForFunction(() => window.draws > 0);
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await button(p, "Pause space motion").click();
+    await button(p, "Zoom in").click();
+    await button(p, "Play space motion").click();
+    await p.emulateMedia({ reducedMotion: "no-preference" });
+    // Drive visibilitychange explicitly because headless tabs can all stay visible.
+    await p.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await wait(300);
+    const background = await p.evaluate(() => window.draws);
+    await wait(300);
+    assert.equal(await p.evaluate(() => window.draws), background);
+    await p.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await p.waitForFunction(count => window.draws > count, background);
     await button(p, "Expand to full-width reader").click();
     await p.locator("main[inert]").waitFor({ state: "attached" });
     await wait(250);
@@ -801,6 +820,25 @@ async function test() {
     const revision = button(restart, /Unsaved · Read-only/);
     await revision.waitFor();
     assert.ok(await revision.isDisabled());
+    const fallback = await context.newPage();
+    await fallback.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        return kind === "webgl2" ? null : original.call(this, kind, ...args);
+      };
+    });
+    await fallback.goto(url);
+    await button(fallback, "WebGL 2 unavailable").waitFor();
+    const expected = fs.readdirSync(vault, { recursive: true }).filter(name =>
+      name.endsWith(".md") && name !== "invalid.md" && !name.startsWith(".")
+    );
+    assert.equal(await fallback.locator("tbody tr").count(), expected.length);
+    for (const side of ["East", "West"]) {
+      await button(fallback, "Open Projects/" + side + "/Brief.md").click();
+      await fallback.getByText(side + " team", { exact: true }).first().waitFor();
+      await button(fallback, "Close note panel").click();
+    }
+    await fallback.close();
     await restart.close();
     await stop();
     assert.deepEqual(vaultSnapshot(), beforeRestart);

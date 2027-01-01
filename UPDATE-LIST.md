@@ -59,7 +59,7 @@ Keep the approved map design. Improve navigation and legibility before adding ef
 
 - [ ] **19 · Complete a keyboard-only session.** Open search, choose a duplicate title, read a link, dismiss the chooser, edit and return. Verify visible focus, focus restoration, Escape behavior and VoiceOver announcements for saves and errors.
 - [ ] **20 · Test the narrow layout on real devices.** Check Safari on Mac and a phone with its keyboard open. Confirm Create, Cancel, conflict actions and the editor remain reachable in portrait and landscape. Record simulated and physical results separately.
-- [ ] **21 · Check motion and fallback behavior.** Try reduced motion, pause, a background tab and WebGL unavailable. Verify explicit navigation still works and List view can reach the same notes.
+- [x] **21 · Check motion and fallback behavior.** Try reduced motion, pause, a background tab and WebGL unavailable. Verify explicit navigation still works and List view can reach the same notes.
 - [ ] **22 · Improve crowded graphs.** Use long Khmer labels, duplicate titles and a hub with dozens of neighbors. Keep the selected note legible and clickable. Verify Focus → Back restores camera, filters and selection.
 - [ ] **23 · Explain graph connections.** Let readers inspect the source sentence for a real edge and distinguish it from decorative lines. Confirm repeated links share one edge while retaining every backlink occurrence.
 
@@ -116,4 +116,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 17c | 2027-01-01 · `396f5a1` | 40 Node, 9 Chrome, types, lint, build, benchmark | Binary embeds unsupported | Bounded Markdown previews, cycles, remote and escaping paths, exact source comparison. |
 | 18 | 2027-01-01 · `b703921` | 40 Node, 9 Chrome, types, lint, build | Synthetic only | Selection resets on source change. Denied clipboard kept the exact preview. Source metadata stays out of copied text. |
 | 19 | 2027-01-01 · `fa1a820` | 40 Node, 9 Chrome, types, lint, build | VoiceOver speech for saves and errors | Chrome keyboard-only path, duplicate path search, chooser Escape, edit, save and return passed. Verified status and simulated error alert. |
-| 20 | 2027-01-01 · 20 | 40 Node, 9 Chrome, types, lint, build | Physical phone with keyboard in both orientations | Mac Safari 26.5.2 Create, Cancel, edit and conflict copy passed. Simulated Chrome 390×490 and 844×190 passed. |
+| 20 | 2027-01-01 · `fe9cb2b` | 40 Node, 9 Chrome, types, lint, build | Physical phone with keyboard in both orientations | Mac Safari 26.5.2 Create, Cancel, edit and conflict copy passed. Simulated Chrome 390×490 and 844×190 passed. |
+| 21 | 2027-01-01 · 21 | 40 Node, 9 Chrome, types, lint, build | Chrome reported both automated tabs visible, so background visibility was simulated | Stable frames under reduced motion and pause. Zoom and mode switches changed frames. Simulated hidden draws stopped and resumed. List count and duplicate paths verified. |

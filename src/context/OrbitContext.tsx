@@ -499,6 +499,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     mq.addEventListener("change", onMqChange);
 
     const onVisChange = () => setIsTabHidden(document.hidden);
+    onVisChange();
     document.addEventListener("visibilitychange", onVisChange);
 
     return () => {
