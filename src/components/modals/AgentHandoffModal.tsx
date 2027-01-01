@@ -168,7 +168,7 @@ export function AgentHandoffModal() {
       .filter((c) => c.length > 0 && !c.startsWith("> [!NOTE] Demo vault"));
   }, [agentModalOpen, sourceNote]);
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     setSelectedParagraphIndices([]);
     setIncludeTagsContext(false);
     setFailure("");
@@ -183,7 +183,7 @@ export function AgentHandoffModal() {
   };
 
   // Exact verbatim outgoing prompt shown in full before manual copy
-  const outgoingPrompt = useMemo(() => {
+  const { outgoingPrompt, excerptBytes } = useMemo(() => {
     const agentInfo = AGENT_META[activeAgent];
     const selectedText = selectedParagraphIndices
       .map((idx) => excerptChunks[idx])
@@ -204,7 +204,10 @@ export function AgentHandoffModal() {
       lines.push("", "(No note excerpt selected — sharing task only)");
     }
 
-    return lines.join("\n");
+    return {
+      outgoingPrompt: lines.join("\n"),
+      excerptBytes: new TextEncoder().encode(selectedText).length,
+    };
   }, [
     activeAgent,
     excerptChunks,
@@ -486,6 +489,9 @@ export function AgentHandoffModal() {
                 )}
               </button>
             </div>
+            <p role="status" className="mb-2 break-all text-xs text-orbit-secondary">
+              {sourceNote?.path ?? "No source"} · {selectedParagraphIndices.length} selected · {excerptBytes} UTF-8 bytes of excerpts
+            </p>
             <pre className="max-h-[160px] overflow-y-auto whitespace-pre-wrap rounded-lg bg-orbit-void p-3 font-mono text-[11.5px] leading-relaxed text-orbit-secondary">
               {outgoingPrompt}
             </pre>

@@ -205,10 +205,20 @@ async function test() {
           preview.includes("Review one excerpt")
       );
       assert.doesNotMatch(preview, /Omitted|Projects\/Test/);
+      await dialog.getByText(/NovaChat.md · 1 selected · 14 UTF-8 bytes/).waitFor();
       if (agent === "codex") {
+        const source = p.locator("#agent-source-note");
+        await source.selectOption("Journal/" + day + ".md");
+        await dialog.getByText(/0 selected · 0 UTF-8 bytes/).waitFor();
+        assert.equal(await dialog.locator("input:checked").count(), 0);
+        assert.doesNotMatch(await dialog.locator("pre").innerText(), /Approved words|Learning/);
+        await source.selectOption("Projects/Test/NovaChat.md");
+        assert.equal(await dialog.locator("input:checked").count(), 0);
+        await dialog.getByText("Approved words", { exact: true }).click();
         await p.evaluate(() => (window.deny = true));
         await button(p, "Copy reviewed prompt").click();
         await dialog.getByText(/Clipboard unavailable/).waitFor();
+        assert.equal(await dialog.locator("pre").innerText(), preview);
         await p.evaluate(() => (window.deny = false));
       }
       await button(p, "Copy reviewed prompt").click();
