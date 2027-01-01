@@ -66,3 +66,22 @@ Times are single observations in ms and can vary with load.
 | 1000 | 342 | 119 / 116 / 66 | 116 / 66 / 65 | 15.9 → 17.6 | 22 | 9 / 15 | 1036580 |
 | 5000 | 1024 | 117 / 135 / 80 | 135 / 69 / 84 | 48.9 → 51.0 | 44 | 30 / 51 | 5239942 |
 | 10000 | 1064 | 145 / 241 / 108 | 241 / 107 / 106 | 89.5 → 92.7 | 89 | 59 / 99 | 10494184 |
+
+### Flat edge buffer rerun · 1 January 2027
+
+The overview now stores spring endpoints in one typed array. Same dense workload and units as above.
+
+| Notes | Search | Max Galaxy / Graph / Black hole | Graph visits | Heap MiB | Graph CPU | Same / changed poll | Changed bytes |
+| ---: | ---: | --- | --- | --- | ---: | --- | ---: |
+| 100 | 234 | 107 / 82 / 66 | 82 / 65 / 64 | 8.6 → 10.1 | 19 | 5 / 6 | 102591 |
+| 1000 | 304 | 111 / 99 / 65 | 99 / 67 / 66 | 15.9 → 17.6 | 19 | 8 / 14 | 1036580 |
+| 5000 | 1054 | 114 / 134 / 79 | 134 / 71 / 88 | 48.7 → 51.0 | 35 | 28 / 51 | 5239942 |
+| 10000 | 1085 | 131 / 223 / 143 | 223 / 124 / 106 | 89.5 → 92.7 | 79 | 49 / 93 | 10494184 |
+
+At 10,000 notes the dense first Graph visit fell from 241 to 223 ms.
+An independent comparison used ten links per note, fixed degree 20, fresh note arrays
+and alternating implementation order. After two warmups the median of 11 runs fell
+from 29.17 to 23.61 ms. All layout outputs matched exactly across all four sizes.
+The standard sparser 10,000-note benchmark gave a slower single Graph sample
+(43.65 → 68.14 ms). Search and cached switches also varied. The measured benefit
+is specific to computing dense layouts. Changed polls still send the whole snapshot.

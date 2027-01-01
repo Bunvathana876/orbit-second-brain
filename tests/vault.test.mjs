@@ -1413,3 +1413,14 @@ test("repeated links share one graph edge and keep each source line", async t =>
     [1, "First [[Destination]]."], [3, "Also [[Destination]]."],
   ]);
 });
+
+test("overview springs skip filtered and decorative edges without losing valid pairs", () => {
+  const { notes, edges, constellationEdges } = buildVaultIndex(DEMO_VAULT_NOTES);
+  const visible = notes.slice(1);
+  const ids = new Set(visible.map(n => n.id));
+  const real = edges.filter(e => ids.has(e.sourceId) && ids.has(e.targetId));
+  assert.ok(real.length && real.length < edges.length);
+  const layout = links => computeSpatialLayout("graph", "galaxy", visible, links, []).notePositions;
+  assert.deepEqual(layout([...constellationEdges, ...edges]), layout(real));
+  assert.notDeepEqual(layout(real), layout([]));
+});

@@ -732,13 +732,15 @@ function computeOverviewGraphLayout(
     }
   });
 
-  const edgePairs: [number, number][] = [];
+  const edgePairs = new Uint32Array(edges.length * 2);
+  let used = 0;
   for (const e of edges) {
     if (e.kind !== "wikilink") continue;
     const u = idToIndex.get(e.sourceId);
     const v = idToIndex.get(e.targetId);
     if (u !== undefined && v !== undefined && u !== v) {
-      edgePairs.push([u, v]);
+      edgePairs[used++] = u;
+      edgePairs[used++] = v;
     }
   }
 
@@ -841,8 +843,9 @@ function computeOverviewGraphLayout(
     }
 
     // Real WikiLink spring attraction
-    for (let e = 0; e < edgePairs.length; e++) {
-      const [u, v] = edgePairs[e];
+    for (let e = 0; e < used; e += 2) {
+      const u = edgePairs[e];
+      const v = edgePairs[e + 1];
       const dx = pos[v * 3] - pos[u * 3];
       const dy = pos[v * 3 + 1] - pos[u * 3 + 1];
       const dz = pos[v * 3 + 2] - pos[u * 3 + 2];
