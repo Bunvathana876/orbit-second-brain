@@ -61,7 +61,7 @@ Keep the approved map design. Improve navigation and legibility before adding ef
 - [ ] **20 · Test the narrow layout on real devices.** Check Safari on Mac and a phone with its keyboard open. Confirm Create, Cancel, conflict actions and the editor remain reachable in portrait and landscape. Record simulated and physical results separately.
 - [x] **21 · Check motion and fallback behavior.** Try reduced motion, pause, a background tab and WebGL unavailable. Verify explicit navigation still works and List view can reach the same notes.
 - [x] **22 · Improve crowded graphs.** Use long Khmer labels, duplicate titles and a hub with dozens of neighbors. Keep the selected note legible and clickable. Verify Focus → Back restores camera, filters and selection.
-- [ ] **23 · Explain graph connections.** Let readers inspect the source sentence for a real edge and distinguish it from decorative lines. Confirm repeated links share one edge while retaining every backlink occurrence.
+- [x] **23 · Explain graph connections.** Let readers inspect the source sentence for a real edge and distinguish it from decorative lines. Confirm repeated links share one edge while retaining every backlink occurrence.
 
 ## Performance and maintenance
 
@@ -118,4 +118,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 19 | 2027-01-01 · `fa1a820` | 40 Node, 9 Chrome, types, lint, build | VoiceOver speech for saves and errors | Chrome keyboard-only path, duplicate path search, chooser Escape, edit, save and return passed. Verified status and simulated error alert. |
 | 20 | 2027-01-01 · `fe9cb2b` | 40 Node, 9 Chrome, types, lint, build | Physical phone with keyboard in both orientations | Mac Safari 26.5.2 Create, Cancel, edit and conflict copy passed. Simulated Chrome 390×490 and 844×190 passed. |
 | 21 | 2027-01-01 · `a8b67fd` | 40 Node, 9 Chrome, types, lint, build | Chrome reported both automated tabs visible, so background visibility was simulated | Stable frames under reduced motion and pause. Zoom and mode switches changed frames. Simulated hidden draws stopped and resumed. List count and duplicate paths verified. |
-| 22 | 2027-01-01 · 22 | 40 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | 64 neighbors, Khmer title and duplicate names. Back restored the selected projection and depth. Exact pose and filters covered in Node. |
+| 22 | 2027-01-01 · `a868649` | 40 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | 64 neighbors, Khmer title and duplicate names. Back restored the selected projection and depth. Exact pose and filters covered in Node. |
+| 23 | 2027-01-01 · 23 | 41 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Two repeated links retained two source lines on one edge. Chrome opened the source through the Graph inspector. |

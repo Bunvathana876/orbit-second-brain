@@ -39,6 +39,37 @@ const MODE_OPTIONS: {
   { id: "graph", label: "Graph", icon: Network },
 ];
 
+function LinkSources({ note }: { note: IndexedNote }) {
+  const { openNoteInDrawer } = useOrbit();
+  const [expanded, setExpanded] = React.useState(false);
+  return (
+    <details className="mt-2 text-xs text-orbit-secondary" onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary className="cursor-pointer">Markdown link sources</summary>
+      <p className="my-2">Orbit guides and constellation lines are decorative. Select a link to see its full source line.</p>
+      {expanded && (
+        <div className="max-h-40 overflow-y-auto">
+          {[...note.backlinks, ...note.outgoingLinks].map((link, i) => {
+            if ("status" in link && link.status !== "resolved") return null;
+            const target = "targetId" in link ? link.targetId : note.id;
+            if (!target || target === link.sourceId) return null;
+            return (
+              <button
+                key={i}
+                type="button"
+                className="block w-full break-words py-1 text-left hover:text-orbit-text"
+                onClick={() => openNoteInDrawer(link.sourceId, "edit", undefined, link.line)}
+              >
+                <span className="block text-orbit-nav">{link.sourceId}:{link.line} → {target}</span>
+                {link.excerpt}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </details>
+  );
+}
+
 export function MapHud() {
   const {
     index,
@@ -83,7 +114,7 @@ export function MapHud() {
     if (!selectedNote) return [];
     const ids = new Set<string>();
     for (const out of selectedNote.outgoingLinks) {
-      if (out.targetId && out.targetId !== selectedNote.id) {
+      if (out.status === "resolved" && out.targetId && out.targetId !== selectedNote.id) {
         ids.add(out.targetId);
       }
     }
@@ -441,6 +472,7 @@ export function MapHud() {
                       Isolated note · no real Markdown links yet
                     </p>
                   )}
+                  {connectedDirectNotes.length > 0 && <LinkSources key={selectedNote.id} note={selectedNote} />}
                 </div>
               </>
             ) : selectedFolder ? (

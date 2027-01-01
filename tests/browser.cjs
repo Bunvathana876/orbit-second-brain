@@ -716,6 +716,7 @@ async function test() {
     fs.writeFileSync(path.join(vault, "Projects/EmbedDemo.md"),
       "![[./Embedded|Local preview]] ![[https://invalid.example/pixel]] ![image](https://invalid.example/image)");
     const blockText = "Long paragraph\r\n\r\n".repeat(60) + "ពាក្យ ^block-1";
+    fs.writeFileSync(path.join(vault, "Projects/EdgeSource.md"), "First [[Projects/East/Brief]].\nAlso [[Projects/East/Brief]].");
     const blockFile = path.join(vault, "Projects/BlockTarget.md");
     fs.writeFileSync(blockFile, blockText);
     fs.writeFileSync(path.join(vault, "Projects/BlockSource.md"), "[[BlockTarget#^block-1|Jump to block]]");
@@ -782,6 +783,11 @@ async function test() {
     await button(restart, "Locate Projects/East/Brief.md on 3D map").click();
     await button(restart, "Open graph note Projects/East/Brief.md").click();
     await restart.getByText("East team", { exact: true }).first().waitFor();
+    await button(restart, "Close note panel").click();
+    await restart.getByText("Markdown link sources").click();
+    await button(restart, /EdgeSource.md:1.*First/).waitFor();
+    await button(restart, /EdgeSource.md:2.*Also/).click();
+    await until(async () => (await restart.locator("#orbit-markdown-editor").inputValue()).startsWith("First [["));
     await button(restart, "Close note panel").click();
     await open(restart, "EmbedDemo", "EmbedDemo");
     await button(restart, /Local preview.*Preview text/).click();

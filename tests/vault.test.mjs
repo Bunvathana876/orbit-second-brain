@@ -1402,3 +1402,14 @@ test("phase 4.2.1 API route handles 6.6 MB multiline draftSave and draftList end
   assert.equal(listed.drafts.length, 1);
   assert.equal(listed.drafts[0].rawContent.length, 6_600_000);
 });
+
+test("repeated links share one graph edge and keep each source line", async t => {
+  const { repo } = setup(t);
+  const { note } = await repo.saveNote({ ...input, title: "Destination", rawContent: "Target" });
+  await repo.saveNote({ ...input, rawContent: "First [[Destination]].\n\nAlso [[Destination]]." });
+  const index = buildVaultIndex(await repo.listNotes());
+  assert.equal(index.edges.length, 1);
+  assert.deepEqual(index.notesById[note.id].backlinks.map(b => [b.line, b.excerpt]), [
+    [1, "First [[Destination]]."], [3, "Also [[Destination]]."],
+  ]);
+});
