@@ -787,6 +787,32 @@ export class FilesystemRepository implements VaultRepository {
     throw new VaultError("Could not choose an unused filename. Pick another title.");
   }
 
+  storageUsage() {
+    this.checkRoot();
+    const totals = { revisions: 0, drafts: 0, bytes: 0 };
+    for (const group of ["history", "drafts"]) {
+      if (!stat(path.join(directory(this.state, []), group))?.isDirectory()) continue;
+      const base = directory(this.state, [group]);
+      for (const name of fs.readdirSync(base)) {
+        const entry = stat(path.join(base, name));
+        if (group === "drafts" && /^[a-f0-9]{64}\.json$/.test(name) && entry?.isFile() && entry.nlink === 1) {
+          totals.drafts++;
+          totals.bytes += entry.size;
+        }
+        if (!entry?.isDirectory() || !/^[a-f0-9]{64}$/.test(name)) continue;
+        const folder = directory(this.state, [group, name]);
+        for (const file of fs.readdirSync(folder)) {
+          if (file.startsWith(".")) continue;
+          const info = stat(path.join(folder, file));
+          if (!info?.isFile() || info.nlink !== 1) continue;
+          totals.bytes += info.size;
+          if (file.endsWith(".md")) totals[group === "history" ? "revisions" : "drafts"]++;
+        }
+      }
+    }
+    return totals;
+  }
+
   async history(id: string) {
     this.checkRoot();
     checkId(id);

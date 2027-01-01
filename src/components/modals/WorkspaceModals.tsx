@@ -297,6 +297,7 @@ export function WorkspaceModals() {
   const disk =
     defaultRepository.kind === "filesystem" ? defaultRepository : null;
   const [failure, setFailure] = useState("");
+  const [usage, setUsage] = useState("");
   const [history, setHistory] = useState<string[] | null>(null);
   const [working, setWorking] = useState(false);
   const [newFolder, setNewFolder] = useState("");
@@ -305,6 +306,7 @@ export function WorkspaceModals() {
   useEffect(() => {
     setFailure("");
     setHistory(null);
+    setUsage("");
   }, [newNoteOpen, settingsOpen, selectedNote?.id]);
 
   async function run(action: () => Promise<void>) {
@@ -401,6 +403,23 @@ export function WorkspaceModals() {
                 writable &&
                 " Edits autosave. Recovery creates a separate file."}
             </p>
+            {disk && (
+              <div className="mt-2 space-y-1 text-xs">
+                <button
+                  className="text-orbit-accent underline"
+                  disabled={working}
+                  onClick={() => void run(async () => {
+                    setUsage("");
+                    const { revisions, drafts, bytes } = await disk.storageUsage();
+                    setUsage(`${revisions} revisions · ${drafts} drafts · ${Math.ceil(bytes / 1024)} KiB`);
+                  })}
+                >
+                  Check recovery storage
+                </button>
+                <p role="status">{usage}</p>
+                <p>History and drafts are plaintext. Stop Orbit and back up the full state folder separately from your vault. Verify both copies.</p>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-orbit-elevated/45 p-3.5 ring-1 ring-white/[0.06] space-y-2">

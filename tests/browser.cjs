@@ -732,6 +732,8 @@ async function test() {
     console.log("PASS duplicate title search and read-only WikiLink choices");
     await open(restart, "kept after rename", "NovaChat (Orbit copy) (Orbit copy)");
     await button(restart, "Read-only").click();
+    await button(restart, "Check recovery storage").click();
+    await restart.getByText(/[1-9]\d* revisions · [1-9]\d* drafts · [1-9]\d* KiB/).waitFor();
     await button(restart, /Version history/).click();
     const revision = button(restart, /Unsaved · Read-only/);
     await revision.waitFor();

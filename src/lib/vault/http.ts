@@ -140,6 +140,9 @@ class HttpVaultRepository implements VaultRepository {
       throw new Error("Exit snapshot could not be queued. Save before closing.");
     }
   }
+  storageUsage() {
+    return this.request<{ revisions: number; drafts: number; bytes: number }>("usage");
+  }
   history(id: string) {
     return this.request<string[]>("history", id);
   }

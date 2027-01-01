@@ -395,6 +395,26 @@ test("replacing a vault at the same path invalidates the old client and server",
   assert.equal((await restored.getPreferences()).mapMode, "graph");
 });
 
+test("storage totals count checkpoints once and leave recovery files intact", async t => {
+  const { repo, config, dir } = setup(t);
+  assert.deepEqual(repo.storageUsage(), { revisions: 0, drafts: 0, bytes: 0 });
+  const { note } = await repo.saveNote(input);
+  await repo.saveNote(edit(note, "updated"));
+  await repo.saveDraft(note.id, "pending");
+  const outside = path.join(dir, "outside");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "private.md"), "excluded");
+  const files = fs.readdirSync(repo.state, { recursive: true })
+    .map(name => path.join(repo.state, name)).filter(file => fs.lstatSync(file).isFile());
+  const before = files.map(file => fs.readFileSync(file));
+  fs.symlinkSync(outside, path.join(repo.state, "history", "link"));
+  const readonly = new FilesystemRepository({ ...config, writable: false });
+  assert.deepEqual(readonly.storageUsage(), {
+    revisions: 1, drafts: 1, bytes: before.reduce((sum, b) => sum + b.length, 0),
+  });
+  assert.deepEqual(files.map(file => fs.readFileSync(file)), before);
+});
+
 test("legacy state remains available offline without attaching to a reused path", async (t) => {
   const { config, repo } = setup(t);
   const legacy = path.join(config.dataDir, createHash("sha256").update(repo.root).digest("hex"));

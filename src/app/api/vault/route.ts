@@ -95,6 +95,8 @@ export async function POST(request: Request) {
         return reply(await vault.rescue(input?.id, input?.rawContent));
       case "rescueDraft":
         return reply(await vault.rescueDraft(input?.id, input?.sessionId));
+      case "usage":
+        return reply(vault.storageUsage());
       case "history":
         return reply(await vault.history(input));
       case "recover":
