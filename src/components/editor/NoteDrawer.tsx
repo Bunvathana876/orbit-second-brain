@@ -878,6 +878,7 @@ export function NoteDrawer() {
                           );
                         }
 
+                        if (out.raw.startsWith("!")) return <span key={idx}>Unavailable embed</span>;
                         const missingName =
                           out.target.split("/").pop() ?? out.target;
                         return (

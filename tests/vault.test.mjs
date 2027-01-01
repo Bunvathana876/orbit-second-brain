@@ -130,6 +130,16 @@ test("changed, created, removed and renamed files invalidate a snapshot", async 
   assert.equal((await repo.listNotes()).length, 1);
 });
 
+test("local note embeds preserve raw Markdown and never resolve remote or escaping paths", async t => {
+  const { repo } = setup(t);
+  const { note } = await repo.saveNote({ ...input, folder: "/", title: "Local" });
+  const rawContent = "![[./Local]] ![[../Local]] ![[https://invalid.example/a]] ![pixel](https://invalid.example/p.png) `![[Code]]`";
+  const source = await repo.saveNote({ title: "Embeds", folder: "/", rawContent });
+  const entry = buildVaultIndex(await repo.listNotes()).notesById[source.note.id];
+  assert.deepEqual(entry.outgoingLinks.map(l => l.targetId), [note.id, null]);
+  assert.equal(entry.rawContent, rawContent);
+});
+
 test("block references ignore code and refresh when the anchor changes", async t => {
   const { repo } = setup(t);
   const { note } = await repo.saveNote({ ...input, title: "Block", rawContent: "Line ^abc-1\n~~~\ncode ^hidden\n~~~" });

@@ -190,7 +190,7 @@ export function extractWikiLinks(
   const maskedLines = masked.split(/\r?\n/);
   const links: RawWikiLink[] = [];
 
-  const wikiRegex = /\[\[([^\[\]\r\n]+)\]\]|(?<!!)\[([^\[\]\r\n]*)\]\(([^():?#\r\n]+\.md(?:#[^()\r\n]+)?)\)/gi;
+  const wikiRegex = /!?\[\[([^\[\]\r\n]+)\]\]|(?<!!)\[([^\[\]\r\n]*)\]\(([^():?#\r\n]+\.md(?:#[^()\r\n]+)?)\)/gi;
 
   for (let i = 0; i < maskedLines.length; i++) {
     const lineText = maskedLines[i];
@@ -211,6 +211,7 @@ export function extractWikiLinks(
 
       const [targetAndHeading, labelPart] = inner.split("|");
       const [targetPart, headingPart] = (targetAndHeading ?? "").split("#");
+      if (match[0].startsWith("!") && /[:\\]|^\/\//.test(targetPart.trim())) continue;
       const cleanTarget = (targetPart ?? "").trim().replace(/\.md$/i, "");
       if (!cleanTarget && !headingPart?.trim()) continue;
 

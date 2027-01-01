@@ -11,7 +11,7 @@
 
 ## Compatibility and scale
 
-- Orbit implements common YAML properties, WikiLinks and ATX headings. It preserves raw Markdown. It does not implement the full Obsidian renderer, arbitrary YAML semantics, embeds, all relative-link variants, block IDs, community plugins or Obsidian bookmark and daily-note settings. Today uses `Journal/YYYY-MM-DD.md`. Favorites belong to Orbit.
+- Orbit implements common YAML properties, WikiLinks and ATX headings. It preserves raw Markdown. It does not implement the full Obsidian renderer, arbitrary YAML semantics, binary media embeds, all relative-link variants, community plugins or Obsidian bookmark and daily-note settings. Local note embeds show a bounded plain-text preview. Anchors open the target in the reader. Today defaults to `Journal/YYYY-MM-DD.md`. Favorites belong to Orbit.
 - Visible tabs poll about every 3.5 seconds and on focus. An unchanged poll still scans metadata. A changed vault transfers a full snapshot. Graph layout runs on the main thread. Larger files, dense links and many folders may perform differently from the six-folder benchmark.
 - The sidebar limits large folder previews and global search shows the best 25 results. Use List view to browse more. Ghost stars are suppressed over 100 visible notes. Culling removes some labels at crowded angles. Motion pause allows explicit navigation and a short settling interval.
 - Tests used Chrome on macOS and simulated narrow viewports. Physical phones, Safari, Brave, assistive technology, unplugged networking, host clipboard permissions, hours-long memory behavior and hardware GPU load remain unverified. No live AI service was used. Claude Code is optional.

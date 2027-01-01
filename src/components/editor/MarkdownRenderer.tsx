@@ -171,7 +171,7 @@ export function MarkdownRenderer({
     if (block) text = text.slice(0, block.index);
     // Tokenize inline code, WikiLinks, bold, italic, and #tags safely
     const tokenRegex =
-      /(`[^`]+`|\[\[[^\[\]\r\n]+\]\]|(?<!!)\[[^\[\]\r\n]*\]\([^():?#\r\n]+\.[mM][dD](?:#[^()\r\n]+)?\)|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?:^|\s)#[\p{L}\p{M}][\p{L}\p{M}\p{N}_/-]{1,40})/gu;
+      /(`[^`]+`|!?\[\[[^\[\]\r\n]+\]\]|(?<!!)\[[^\[\]\r\n]*\]\([^():?#\r\n]+\.[mM][dD](?:#[^()\r\n]+)?\)|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?:^|\s)#[\p{L}\p{M}][\p{L}\p{M}\p{N}_/-]{1,40})/gu;
     const nodes: React.ReactNode[] = [];
     let lastIdx = 0;
     let match: RegExpExecArray | null;
@@ -193,6 +193,18 @@ export function MarkdownRenderer({
             {token.slice(1, -1)}
           </code>
         );
+      } else if (token.startsWith("![[")) {
+        const link = outgoingLinks.find(l => l.raw === token);
+        const target = link?.targetId && index.notesById[link.targetId];
+        // Only preview indexed Markdown as text. Cycles cannot trigger nested loads.
+        nodes.push(target && link.status === "resolved" ? (
+          <button key={key} type="button"
+            onClick={() => onNavigateNote(target.id, link.heading)}
+            className="my-2 block w-full rounded border-l-2 border-orbit-development bg-orbit-elevated p-3 text-left text-sm">
+            <span className="block text-orbit-development">{link.label || target.path}</span>
+            <span className="line-clamp-4 whitespace-pre-wrap">{target.body.slice(0, 800)}</span>
+          </button>
+        ) : token);
       } else if (token.startsWith("[[") && token.endsWith("]]")) {
         nodes.push(
           <React.Fragment key={key}>

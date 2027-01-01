@@ -50,7 +50,7 @@ Try one short routine in the demo for three days. Capture an idea, link it to a 
 - [x] **14 · Make search easier to repeat.** Combine the current folder and tag filters with an optional saved search. Reopening it should restore filters while reflecting new and deleted notes.
 - [x] **15 · Match daily-note preferences.** Allow a chosen journal folder and a simple local template. Keep the current default. Test midnight, nested folders and repeated Today clicks without duplicating or overwriting a note.
 - [x] **16 · Add a weekly review.** Preview the week's daily notes, unfinished checkboxes and unresolved links. Link each item to its source. Create a review note only after confirmation and handle a second run without duplicate entries.
-- [ ] **17 · Improve Markdown compatibility one case at a time.** Start with relative links, then block references, then local embeds. Use separate fixtures and commits. Preserve raw Markdown, keep remote resources inert and prevent paths from escaping the vault.
+- [x] **17 · Improve Markdown compatibility one case at a time.** Start with relative links, then block references, then local embeds. Use separate fixtures and commits. Preserve raw Markdown, keep remote resources inert and prevent paths from escaping the vault.
 - [ ] **18 · Make agent handoffs easier to audit.** Show source names and selected excerpt sizes before copying. Verify switching notes cannot include a previous selection and clipboard denial leaves the preview intact. Keep every transfer manual.
 
 ## Maps and accessibility
@@ -112,4 +112,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 15 | 2027-01-01 · `1cfb596` | 36 Node, 9 Chrome, types, lint, build | Synthetic only | Midnight, nested path, template and repeated Today checks passed. |
 | 16 | 2027-01-01 · `4c3f3f9` | 37 Node, 9 Chrome, types, lint, build | Synthetic only | Local Monday to Sunday across years, cancellation, source links and repeat creation checked. |
 | 17a | 2027-01-01 · `0b7bfcd` | 38 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Relative paths, encoded spaces, root escape and Chrome navigation. |
-| 17b | 2027-01-01 · 17b | 39 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Unique line anchors, duplicate and fenced IDs, CRLF preservation and reader scroll. |
+| 17b | 2027-01-01 · `219130c` | 39 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Unique line anchors, duplicate and fenced IDs, CRLF preservation and reader scroll. |
+| 17c | 2027-01-01 · 17c | 40 Node, 9 Chrome, types, lint, build, benchmark | Binary embeds unsupported | Bounded Markdown previews, cycles, remote and escaping paths, exact source comparison. |

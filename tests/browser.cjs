@@ -658,6 +658,9 @@ async function test() {
 
     const linkSource = path.join(vault, "Projects/LinkReview.md");
     const originalLink = "[[Brief#Plan|Project plan]]";
+    fs.writeFileSync(path.join(vault, "Projects/Embedded.md"), "Preview text ![[EmbedDemo]]");
+    fs.writeFileSync(path.join(vault, "Projects/EmbedDemo.md"),
+      "![[./Embedded|Local preview]] ![[https://invalid.example/pixel]] ![image](https://invalid.example/image)");
     const blockText = "Long paragraph\r\n\r\n".repeat(60) + "ពាក្យ ^block-1";
     const blockFile = path.join(vault, "Projects/BlockTarget.md");
     fs.writeFileSync(blockFile, blockText);
@@ -719,6 +722,9 @@ async function test() {
         .getAttribute("aria-selected"),
       "true"
     );
+    await button(restart, "Close note panel").click();
+    await open(restart, "EmbedDemo", "EmbedDemo");
+    await button(restart, /Local preview.*Preview text/).click();
     await button(restart, "Close note panel").click();
     await open(restart, "BlockSource", "BlockSource");
     await button(restart, "Jump to block").click();
