@@ -39,6 +39,7 @@ export function NoteDrawer() {
     draftContent,
     isDirty,
     activeConflict,
+    lastSavedText,
     recoveredDraft,
     recoveryChoices,
     selectCheckpoint,
@@ -61,6 +62,7 @@ export function NoteDrawer() {
   } = useOrbit();
 
   const [choices, setChoices] = React.useState<{ ids: string[]; heading?: string } | null>(null);
+  const versions = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
   const [previewSession, setPreviewSession] = React.useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -321,7 +323,40 @@ export function NoteDrawer() {
               {activeConflict.deleted ? "Note removed externally. Save a copy to keep your edits." : "File changed externally. Save a copy to keep both versions."}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => versions.current?.showModal()}
+              className="rounded-md bg-orbit-elevated px-2.5 py-1 text-orbit-ivory"
+            >
+              Compare versions
+            </button>
+            <dialog
+              ref={versions}
+              aria-label="Compare versions"
+              className="m-auto w-[1100px] max-w-[95vw] rounded-xl bg-orbit-panel p-4 text-orbit-text backdrop:bg-black/70"
+            >
+              <div className="grid gap-3 md:grid-cols-3">
+                {[
+                  ["Last saved when opened or updated", lastSavedText],
+                  ["Disk version", activeConflict.deleted ? undefined : activeConflict.externalContent],
+                  ["Local edits", draftContent],
+                ].map(([label, text]) => (
+                  <label key={label}>
+                    {label}
+                    <textarea
+                      readOnly
+                      className="mt-1 h-[20dvh] w-full rounded bg-orbit-void p-3 font-mono md:h-[55dvh]"
+                      value={text ?? ""}
+                      placeholder={text === undefined ? "Unavailable or removed" : "Empty note"}
+                    />
+                  </label>
+                ))}
+              </div>
+              <button type="button" className="mt-3 p-2" onClick={() => versions.current?.close()}>
+                Close comparison
+              </button>
+            </dialog>
             <button
               type="button"
               disabled={copying}

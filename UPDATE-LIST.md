@@ -35,7 +35,7 @@ Work through these in order. Give any reproduced data-loss bug priority over the
 
 - [x] **05 · Explain skipped notes.** Expand the existing count into a local report with a reason and a safe next step for each supported failure category. Keep filesystem details behind the server. Test invalid UTF-8, an oversized file and an unreadable folder. Counts must reconcile without exposing absolute paths or note text in logs.
 - [x] **06 · Preview recovery before choosing.** In the note drawer, show the saved text and chosen checkpoint side by side, or stacked on narrow screens. Let the reader inspect multiple drafts by time. Cancel must change nothing. Read-only mode must allow inspection only.
-- [ ] **07 · Make conflicting versions easy to compare.** Label the disk version, local text and last successful save. Simulate a second tab editing or deleting the file. Verify Save as copy preserves both available versions and never overwrites the external edit.
+- [x] **07 · Make conflicting versions easy to compare.** Label the disk version, local text and last successful save. Simulate a second tab editing or deleting the file. Verify Save as copy preserves both available versions and never overwrites the external edit.
 - [ ] **08 · Test interruption across a full restart.** With disposable files, terminate the app before a checkpoint, after a confirmed checkpoint and during a save. Record the last recoverable text in each case. Flag any false Saved indicator or loss of a confirmed checkpoint.
 - [ ] **09 · Protect unfinished New Note forms.** Test reload and crash after filling the title, folder, tags and body. If adding local recovery, keep it per window, explain where it lives and clear it only on successful creation or confirmed discard. Never create a note automatically.
 - [ ] **10 · Check vault identity on folder replacement.** Replace a synthetic vault at the same path. Confirm the old tab cannot write and inspect whether new sessions can see unrelated settings, history or drafts. Preserve access to legitimate backups before changing identity rules.
@@ -98,6 +98,7 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 
 | Item | Date and build | Checks passed | Still unverified | Evidence |
 | --- | --- | --- | --- | --- |
-| 04 | 2027-01-01 · `(04)` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Fixture detects additions, deletions and byte edits. Read-only history disabled. Chrome passed on Node 24 after a route race on Node 26. |
+| 04 | 2027-01-01 · `1890d7d` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Fixture detects additions, deletions and byte edits. Read-only history disabled. Chrome passed on Node 24 after a route race on Node 26. |
 | 05 | 2027-01-01 · `ef78159` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Invalid UTF-8, oversized, locked folder, hard link and invalid name counts reconcile. Chrome opens the report. |
-| 06 | 2027-01-01 · `(06)` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Compared two sessions, selected one, checked narrow stacking, cancellation and inspection-only access. |
+| 06 | 2027-01-01 · `a0846fc` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Compared two sessions, selected one, checked narrow stacking, cancellation and inspection-only access. |
+| 07 | 2027-01-01 · `(07)` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Two tabs, removal and rename. Saving a copy preserved both available versions. |

@@ -271,6 +271,12 @@ async function test() {
     await second.keyboard.press("Meta+s");
     await until(() => read(project) === "other tab");
     await p.keyboard.press("Meta+s");
+    await button(p, "Compare versions").click();
+    const versions = p.getByRole("dialog", { name: "Compare versions" });
+    assert.equal(await versions.getByRole("textbox", { name: /Last saved/ }).inputValue(), external);
+    assert.equal(await versions.getByRole("textbox", { name: "Disk version" }).inputValue(), "other tab");
+    assert.equal(await versions.getByRole("textbox", { name: "Local edits" }).inputValue(), "local conflict");
+    await button(p, "Close comparison").click();
     await button(p, "Save as copy").click();
     const copy = path.join(vault, "Projects/Test/NovaChat (Orbit copy).md");
     await until(() => fs.existsSync(copy));
@@ -313,6 +319,9 @@ async function test() {
     await editor(p).fill("kept after rename");
     const moved = path.join(vault, "Moved.md");
     fs.renameSync(copy, moved);
+    await button(p, "Compare versions").click();
+    await versions.getByPlaceholder("Unavailable or removed").waitFor();
+    await button(p, "Close comparison").click();
     await button(p, "Save as copy").click();
     const renamedCopy = path.join(
       vault,

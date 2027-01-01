@@ -258,6 +258,7 @@ interface OrbitContextValue {
   draftContent: string;
   isDirty: boolean;
   activeConflict: VaultConflict | null;
+  lastSavedText?: string;
   recoveredDraft: DurableDraft | null;
   recoveryChoices: DurableDraft[];
   selectCheckpoint: (draft: DurableDraft) => void;
@@ -1914,6 +1915,7 @@ ${input.body}
       draftContent,
       isDirty,
       activeConflict,
+      lastSavedText: openedNote?.rawContent,
       recoveredDraft,
       recoveryChoices,
       selectCheckpoint: setRecoveredDraft,
@@ -1988,6 +1990,7 @@ ${input.body}
       discardAndContinue,
       acceptExternalConflict,
       activeAgent,
+      openedNote,
       activeConflict,
       recoveredDraft,
       recoveryChoices,
