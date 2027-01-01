@@ -27,7 +27,7 @@ These steps are optional if you only use the demo. You can work on 04 onward wit
 
 ### First development task
 
-- [ ] **04 · Automate the read-only comparison.** Extend [the Chrome suite](tests/browser.cjs) around its existing read-only restart. Snapshot relative paths and file bytes in the synthetic vault immediately before restart. Include a nested note, hidden configuration and a non-Markdown attachment. Browse, open the chooser, inspect recovery and stop the server. Compare the entire fixture, excluding the separate state directory. **Pass when** a deliberate test-only addition, deletion or edit makes the comparison fail, and a normal run leaves the fixture identical. Keep this change in its own commit.
+- [x] **04 · Automate the read-only comparison.** Extend [the Chrome suite](tests/browser.cjs) around its existing read-only restart. Snapshot relative paths and file bytes in the synthetic vault immediately before restart. Include a nested note, hidden configuration and a non-Markdown attachment. Browse, open the chooser, inspect recovery and stop the server. Compare the entire fixture, excluding the separate state directory. **Pass when** a deliberate test-only addition, deletion or edit makes the comparison fail, and a normal run leaves the fixture identical. Keep this change in its own commit.
 
 ## Reliability
 
@@ -98,4 +98,4 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 
 | Item | Date and build | Checks passed | Still unverified | Evidence |
 | --- | --- | --- | --- | --- |
-| 04 | — | — | — | — |
+| 04 | 2027-01-01 · `(04)` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Fixture detects additions, deletions and byte edits. Read-only history disabled. Chrome passed on Node 24 after a route race on Node 26. |

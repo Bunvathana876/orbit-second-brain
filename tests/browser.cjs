@@ -15,6 +15,17 @@ fs.mkdirSync(vault);
 const port = 39119;
 const url = `http://127.0.0.1:${port}`;
 let server;
+function vaultSnapshot() {
+  const entries = new Map();
+  for (const name of fs.readdirSync(vault, { recursive: true })) {
+    const file = path.join(vault, name);
+    const info = fs.lstatSync(file);
+    assert.ok(info.isDirectory() || info.isFile());
+    entries.set(name, info.isDirectory() ? null : fs.readFileSync(file));
+  }
+  return entries;
+}
+
 async function start(writable = true) {
   server = spawn(
     process.execPath,
@@ -629,6 +640,21 @@ async function test() {
       fs.writeFileSync(path.join(folder, "Brief.md"), "## Plan\n" + team + " team");
     }
     await stop();
+    fs.mkdirSync(path.join(vault, ".obsidian"));
+    fs.writeFileSync(path.join(vault, ".obsidian/app.json"), "{}");
+    const attachment = path.join(vault, "Projects/Test/sample.bin");
+    const bytes = Buffer.from([0, 255, 13, 10]);
+    const withoutAttachment = vaultSnapshot();
+    fs.writeFileSync(attachment, bytes);
+    const withAttachment = vaultSnapshot();
+    assert.notDeepEqual(withAttachment, withoutAttachment);
+    fs.writeFileSync(attachment, Buffer.from([1, 255, 13, 10]));
+    assert.notDeepEqual(vaultSnapshot(), withAttachment);
+    fs.unlinkSync(attachment);
+    assert.notDeepEqual(vaultSnapshot(), withAttachment);
+    fs.writeFileSync(attachment, bytes);
+    const beforeRestart = vaultSnapshot();
+    assert.deepEqual(beforeRestart, withAttachment);
     await start(false);
     const restart = await context.newPage();
     await restart.goto(url);
@@ -669,6 +695,15 @@ async function test() {
     await restart.getByText("West team", { exact: true }).first().waitFor();
     assert.equal(read(linkSource), originalLink);
     console.log("PASS duplicate title search and read-only WikiLink choices");
+    await open(restart, "kept after rename", "NovaChat (Orbit copy) (Orbit copy)");
+    await button(restart, "Read-only").click();
+    await button(restart, /Version history/).click();
+    const revision = button(restart, /Unsaved · Read-only/);
+    await revision.waitFor();
+    assert.ok(await revision.isDisabled());
+    await restart.close();
+    await stop();
+    assert.deepEqual(vaultSnapshot(), beforeRestart);
     assert.deepEqual(errors, []);
     console.log(
       "PASS exit rescue, recovery, restart, read-only, preference and star persistence"
