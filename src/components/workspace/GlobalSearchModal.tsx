@@ -20,6 +20,7 @@ export function GlobalSearchModal() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const [review, setReview] = useState(false);
   const [folder, setFolder] = useState("");
   const [query, setQuery] = useState("");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export function GlobalSearchModal() {
         inputRef.current?.select();
       });
     } else if (dialog.open) {
+      setReview(false);
       dialog.close();
     }
   }, [searchOpen]);
@@ -92,7 +94,7 @@ export function GlobalSearchModal() {
   }, [searchOpen, activeIndex]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.target !== inputRef.current) return;
+    if (review || e.target !== inputRef.current) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setActiveIndex((prev) =>
@@ -141,7 +143,7 @@ export function GlobalSearchModal() {
           id="orbit-command-input"
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setReview(false); setQuery(e.target.value); }}
           placeholder="Search notes, folders, #tags, aliases, or អក្សរខ្មែរ..."
           className="w-full bg-transparent text-[14.5px] text-orbit-ivory placeholder:text-orbit-muted focus:outline-none"
         />
@@ -155,6 +157,44 @@ export function GlobalSearchModal() {
         </button>
       </div>
 
+      <button type="button" aria-expanded={review} onClick={() => setReview(!review)}
+        className="px-4 py-2 text-xs text-orbit-accent">
+        {review ? "Back to search" : "Review broken links"}
+      </button>
+      {review && searchOpen ? (
+        <div className="max-h-[50dvh] space-y-3 overflow-auto px-4 pb-4 text-sm">
+          <p className="text-xs text-orbit-secondary">Review the suggested Markdown, then open the source line to edit manually.</p>
+          {(["unresolved", "missing-heading", "ambiguous"] as const).map(status => {
+            const issues = index.notes.flatMap(n => n.outgoingLinks.filter(link => link.status === status));
+            const label = { unresolved: "Unresolved targets", "missing-heading": "Missing headings", ambiguous: "Ambiguous links" }[status];
+            return (
+              <section key={status}>
+                <h2>{label} ({issues.length})</h2>
+                {issues.map((link, i) => {
+                  const targets = link.candidateIds ?? (link.targetId ? [link.targetId] : []);
+                  return (
+                    <details key={i} className="my-1 rounded bg-orbit-elevated p-2 text-xs">
+                      <summary className="cursor-pointer break-all">{link.sourceId} · L{link.line} · {link.raw}</summary>
+                      <p className="my-2 break-words">{link.excerpt}</p>
+                      {targets.length === 0 && <p>Check spelling or choose an existing note by typing [[ in the editor.</p>}
+                      {targets.map(id => {
+                        const path = id.includes("/") ? id : "/" + id;
+                        const heading = status === "ambiguous" && link.heading ? "#" + link.heading : "";
+                        return <code className="block break-all" key={id}>[[{path.slice(0, -3)}{heading}{link.label && "|" + link.label}]]</code>;
+                      })}
+                      <button type="button" className="mt-2 text-orbit-accent" onClick={() => {
+                        setSearchOpen(false);
+                        openNoteInDrawer(link.sourceId, "edit", undefined, link.line);
+                      }}>Open source line</button>
+                    </details>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+      <>
       {/* Quick Tag Filter Bar */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-white/[0.06] px-4 py-2">
         <select aria-label="Filter folder" value={folder} onChange={e => setFolder(e.target.value)}
@@ -281,6 +321,8 @@ export function GlobalSearchModal() {
         )}
       </ul>
 
+      </>
+      )}
       {/* Keyboard Hint Footer */}
       <div className="flex items-center justify-between border-t border-white/[0.06] bg-orbit-elevated/40 px-4 py-2 font-mono text-[11px] text-orbit-muted">
         <span>↑↓ Navigate · ↵ Open note · ⌘↵ Focus on 3D map</span>

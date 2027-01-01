@@ -639,6 +639,7 @@ export function NoteDrawer() {
               key={selectedNote.id}
               ref={textareaRef}
               id="orbit-markdown-editor"
+              data-note={selectedNote.id}
               value={draftContent}
               readOnly={!editable}
               onChange={e => {

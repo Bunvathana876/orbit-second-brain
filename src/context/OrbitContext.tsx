@@ -295,7 +295,8 @@ interface OrbitContextValue {
   openNoteInDrawer: (
     id: string,
     mode?: EditorMode,
-    freshNoteOverride?: VaultNote
+    freshNoteOverride?: VaultNote,
+    line?: number
   ) => void;
   closeDrawer: () => void;
   setEditorMode: (mode: EditorMode) => void;
@@ -1145,13 +1146,27 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openNoteInDrawer = useCallback(
-    (id: string, mode?: EditorMode, freshNoteOverride?: VaultNote) => {
+    (id: string, mode?: EditorMode, freshNoteOverride?: VaultNote, line?: number) => {
+      function jumpToLine() {
+        if (!line) return;
+        requestAnimationFrame(() => {
+          const editor = document.querySelector<HTMLTextAreaElement>("#orbit-markdown-editor");
+          if (editor?.dataset.note !== id) return;
+          const lines = editor.value.split("\n");
+          const start = lines.slice(0, line - 1).join("\n").length + Number(line > 1);
+          editor.focus();
+          editor.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+          editor.scrollTop = (line - 1) * parseFloat(getComputedStyle(editor).lineHeight);
+        });
+      }
       if (id === selectedNoteId && drawerOpen && !freshNoteOverride) {
         if (mode) setEditorMode(mode);
+        jumpToLine();
         return;
       }
       guardUnsavedChanges("open another note", () => {
         applySelectAndSyncEditor(id, true, mode ?? "read", freshNoteOverride);
+        jumpToLine();
       });
     },
     [applySelectAndSyncEditor, drawerOpen, guardUnsavedChanges, selectedNoteId]

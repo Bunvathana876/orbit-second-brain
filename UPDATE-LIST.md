@@ -46,7 +46,7 @@ Work through these in order. Give any reproduced data-loss bug priority over the
 Try one short routine in the demo for three days. Capture an idea, link it to a project, find it again the next day and review the week. Record which step takes the most effort. Move the matching item up.
 
 - [x] **12 · Insert WikiLinks as you type.** On typing `[[`, show title, alias and folder matches. Insert a path for duplicate titles. Check arrows, Enter, Escape, undo and Khmer input composition.
-- [ ] **13 · Find broken connections.** List unresolved targets, missing headings and ambiguous links separately. Jump to the source line. Ignore fenced code. Review a proposed correction before changing Markdown.
+- [x] **13 · Find broken connections.** List unresolved targets, missing headings and ambiguous links separately. Jump to the source line. Ignore fenced code. Review a proposed correction before changing Markdown.
 - [ ] **14 · Make search easier to repeat.** Combine the current folder and tag filters with an optional saved search. Reopening it should restore filters while reflecting new and deleted notes.
 - [ ] **15 · Match daily-note preferences.** Allow a chosen journal folder and a simple local template. Keep the current default. Test midnight, nested folders and repeated Today clicks without duplicating or overwriting a note.
 - [ ] **16 · Add a weekly review.** Preview the week's daily notes, unfinished checkboxes and unresolved links. Link each item to its source. Create a review note only after confirmation and handle a second run without duplicate entries.
@@ -106,4 +106,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 09 | 2027-01-01 · `fc3222f` | 31 Node, 9 Chrome, types, lint, build | Synthetic only | Four fields survived reload and a Chrome renderer crash. Creation and confirmed cancel clear the form. Closed tabs are outside scope. |
 | 10 | 2027-01-01 · `c60b08d` | 32 Node, 9 Chrome, types, lint, build | Synthetic only | Old tab blocked, new state isolated, original directory reattached. Legacy state preserved for manual recovery. |
 | 11 | 2027-01-01 · `98e688e` | 33 Node, 9 Chrome, types, lint, build | Synthetic only | Read-only Chrome totals and byte comparison passed. Symlinks excluded. |
-| 12 | 2027-01-01 · `(12)` | 34 Node, 9 Chrome, types, lint, build | Synthetic only | Benchmark passed. Chrome keyboard, undo, folder, duplicate and alias checks passed with simulated Khmer composition. |
+| 12 | 2027-01-01 · `bbe47f7` | 34 Node, 9 Chrome, types, lint, build | Synthetic only | Benchmark passed. Chrome keyboard, undo, folder, duplicate and alias checks passed with simulated Khmer composition. |
+| 13 | 2027-01-01 · `(13)` | 34 Node, 9 Chrome, types, lint, build | Synthetic only | Verified three categories, fenced code exclusion, proposal preview and exact line selection. Edits remain manual. |
