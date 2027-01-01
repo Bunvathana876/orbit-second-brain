@@ -9,6 +9,16 @@ without local environment files. Expect Disk demo, 22 notes and 38 links.
 Keep private vaults disconnected. Check the [task evidence](../UPDATE-LIST.md#finishing-one-task)
 for later changes, outstanding device checks and tested commits.
 
+## Resume after item 28 · 1 January 2027
+
+The last application and tooling revision tested was `a1b8851`. Review the
+[session trial](QA.md#synthetic-session-trial--1-january-2027) before further
+memory work. Capture heap snapshots at cycles 12 and 96 on synthetic data
+and inspect retaining paths before changing the renderer or index.
+The remaining manual checks are VoiceOver save and error announcements (19),
+portrait and landscape with a phone keyboard (20), and physical sleep and
+wake across longer sessions (28). Keep private results out of Git.
+
 ## Historical Phase 2 handoff · Codex to Claude Code
 
 The workspace status, timings and instructions below describe the 2026 handoff.

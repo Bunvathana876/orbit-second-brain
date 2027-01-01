@@ -112,3 +112,48 @@ Used a disposable vault and state folder, Node 24, production Next and a fresh C
 | After publication while the UI showed Saving | pending InFlight | The new file opened directly. |
 
 No confirmed checkpoint was lost and no premature saved indication was observed. The first attempt to interrupt rename missed the canonical temporary path. The repeat verified termination at the intended call. These checks simulate process failure, not power loss.
+
+## Synthetic session trial · 1 January 2027
+
+Production build `a1b8851`, Node 24.19.0, headless Chrome, 101 temporary notes,
+separate writable test state. Each of four fresh browser and server sessions
+searched for the same note, checked the editor against disk, changed a link
+and Khmer text, saved with Command+S, checked the file and switched maps
+24 times. Every eighth cycle froze the page via Chrome DevTools for four
+seconds, resumed it and searched for the linked note. The first three sessions
+ended with a renderer crash after a successful draft checkpoint. On each restart
+the recovered draft matched exactly and saved successfully. No page errors.
+The four sessions took 135 seconds in total.
+
+| Session | Max search / save / map / resumed search (ms) | Collected JS heap after 6 / 12 / 18 / 24 cycles (MiB) |
+| --- | --- | --- |
+| 1 | 148 / 75 / 77 / 66 | 10.6 / 11.5 / 12.2 / 13.0 |
+| 2 | 92 / 57 / 77 / 66 | 10.7 / 11.5 / 12.2 / 13.0 |
+| 3 | 85 / 59 / 78 / 254 | 10.7 / 11.6 / 12.2 / 12.9 |
+| 4 | 86 / 57 / 77 / 79 | 10.7 / 11.5 / 12.1 / 12.9 |
+
+Search time includes opening a result, save time includes polling the file
+at 50 ms intervals and switch time includes two animation frames.
+
+### Memory follow-up
+
+On a new fixture, 96 uninterrupted edit and map cycles with a four-second
+page freeze every 24 cycles grew from 11.5 MiB at cycle 12 to 19.8 at
+cycle 96 and 19.5 after 15 seconds idle. No save mismatch occurred.
+The slowest resumed search took 76 ms. A second run without freezes,
+with 200 ms between switches, reproduced the increase from 11.3 to 19.6 MiB.
+That run held at 773 DOM nodes and 419 listeners at all eight samples.
+Two controls used fresh fixtures and the same forced collection method.
+
+| Workload | Cycle 12 | Cycle 48 | Cycle 96 |
+| --- | ---: | ---: | ---: |
+| Edit and search only | 10.3 | 11.3 | — |
+| Map switches only | 9.3 | 9.8 | 9.9 |
+| Edit, search and switch without freezes | 11.3 | 15.5 | 19.6 |
+
+The combined workload merits a retained-object profile. These short trials
+cannot establish whether memory eventually stabilizes. No application changes
+were made from this evidence. Actual Mac sleep and wake, power failure,
+and extended human use remain unverified. For the physical check use only
+a disposable vault, confirm a checkpoint before sleep, wake the Mac,
+compare editor text with the expected draft, save, restart and compare disk bytes.
