@@ -396,6 +396,12 @@ async function test() {
     await button(winA, "Local vault").waitFor();
     await open(winA, "WindowIso", "WindowIso");
     await winA.getByText(/Older unsaved draft from/).waitFor();
+    await button(winA, /Preview drafts/).click();
+    const preview = winA.getByRole("dialog", { name: "Compare drafts" });
+    assert.equal(await preview.getByLabel("Saved on disk").inputValue(), draftB);
+    assert.equal(await preview.getByRole("textbox", { name: "Draft", exact: true }).inputValue(), draftA);
+    await button(winA, "Cancel").click();
+    assert.ok(readServerDrafts().includes(draftA));
     await button(winA, "Review in conflict mode").click();
     await winA.getByText(/File changed externally/).waitFor();
     await wait(3000);
@@ -670,6 +676,11 @@ async function test() {
       await restart.getByRole("button", { name: "Discard draft" }).count(),
       0
     );
+    await button(restart, /Preview drafts/).click();
+    const inspect = restart.getByRole("dialog", { name: "Compare drafts" });
+    assert.equal(await inspect.getByRole("button").count(), 1);
+    assert.equal(await inspect.getByRole("textbox", { name: "Draft", exact: true }).inputValue(), roDraft);
+    await button(restart, "Cancel").click();
     assert.ok(readServerDrafts().includes(roDraft));
     await button(restart, "Close note panel").click();
     await button(restart, /Today/).click();

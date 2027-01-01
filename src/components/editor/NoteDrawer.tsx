@@ -40,7 +40,8 @@ export function NoteDrawer() {
     isDirty,
     activeConflict,
     recoveredDraft,
-    recoveredDraftCount,
+    recoveryChoices,
+    selectCheckpoint,
     recoveredDraftStale,
     draftLoadError,
     closeDrawer,
@@ -60,6 +61,8 @@ export function NoteDrawer() {
   } = useOrbit();
 
   const [choices, setChoices] = React.useState<{ ids: string[]; heading?: string } | null>(null);
+  const preview = useRef<HTMLDialogElement>(null);
+  const [previewSession, setPreviewSession] = React.useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const readerContainerRef = useRef<HTMLDivElement>(null);
 
@@ -73,6 +76,7 @@ export function NoteDrawer() {
   const isFullWidth = preferences.fullWidthReader;
 
   const editable = writable && !copying && datasetScale === "demo";
+  const checkpoint = recoveryChoices.find(d => d.sessionId === previewSession) ?? recoveredDraft;
   const createMissing = (target: string) => {
     const lastSlash = target.lastIndexOf("/");
     openNewNoteModal(target.slice(lastSlash + 1), lastSlash < 0 ? selectedNote.folder : target.slice(0, lastSlash));
@@ -354,7 +358,7 @@ export function NoteDrawer() {
       )}
 
       {/* Durable Unsaved Draft Recovery Banner (non-destructive; blocks silent overwrite on stale drafts & blocks discard in read-only mode) */}
-      {!activeConflict && !isDirty && recoveredDraft && (
+      {!activeConflict && !isDirty && recoveredDraft?.id === selectedNote.id && checkpoint && (
         <div
           role="status"
           className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-[12.5px] ${
@@ -377,9 +381,6 @@ export function NoteDrawer() {
                   <span className="font-mono text-[11.5px]">
                     {recoveredDraft.savedAt.slice(0, 19).replace("T", " ")} UTC
                   </span>
-                  {recoveredDraftCount > 1
-                    ? ` (1 of ${recoveredDraftCount} drafts)`
-                    : ""}
                   ; note changed on disk afterward. Save as copy to preserve both versions.
                 </>
               ) : (
@@ -388,15 +389,74 @@ export function NoteDrawer() {
                   <span className="font-mono text-[11.5px]">
                     {recoveredDraft.savedAt.slice(0, 19).replace("T", " ")} UTC
                   </span>
-                  {recoveredDraftCount > 1
-                    ? ` (1 of ${recoveredDraftCount} drafts)`
-                    : ""}
                   . Disk file was not modified.
                 </>
               )}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              className="rounded-md bg-orbit-elevated px-2.5 py-1 ring-1 ring-white/10"
+              onClick={() => {
+                setPreviewSession(recoveredDraft.sessionId);
+                preview.current?.showModal();
+              }}
+            >
+              Preview drafts ({recoveryChoices.length})
+            </button>
+            <dialog
+              ref={preview}
+              aria-label="Compare drafts"
+              onClose={() => setPreviewSession("")}
+              className="m-auto w-[900px] max-w-[95vw] rounded-xl bg-orbit-panel p-4 text-orbit-text backdrop:bg-black/70"
+            >
+              {previewSession && (
+                <>
+                  <label>
+                    Checkpoint
+                    <select
+                      className="ml-2 rounded bg-orbit-elevated p-2"
+                      value={checkpoint.sessionId}
+                      onChange={e => setPreviewSession(e.target.value)}
+                    >
+                      {recoveryChoices.map((draft, i) => (
+                        <option key={draft.sessionId} value={draft.sessionId}>
+                          {i + 1} · {draft.savedAt.replace("T", " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="my-4 grid gap-3 sm:grid-cols-2">
+                    {["Saved on disk", "Draft"].map((label, i) => (
+                      <label key={label}>
+                        {label}
+                        <textarea
+                          readOnly
+                          className="mt-1 h-[24dvh] w-full rounded bg-orbit-void p-3 font-mono sm:h-[50dvh]"
+                          value={i ? checkpoint.rawContent : selectedNote.rawContent}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex justify-end gap-4">
+                    <button type="button" onClick={() => preview.current?.close()}>Cancel</button>
+                    {editable && (
+                      <button
+                        type="button"
+                        className="rounded bg-orbit-accent px-3 py-2 text-orbit-void"
+                        onClick={() => {
+                          selectCheckpoint(checkpoint);
+                          preview.current?.close();
+                        }}
+                      >
+                        Select checkpoint
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </dialog>
             {editable ? (
               <>
                 {recoveredDraftStale ? (

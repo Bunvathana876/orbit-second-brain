@@ -259,7 +259,8 @@ interface OrbitContextValue {
   isDirty: boolean;
   activeConflict: VaultConflict | null;
   recoveredDraft: DurableDraft | null;
-  recoveredDraftCount: number;
+  recoveryChoices: DurableDraft[];
+  selectCheckpoint: (draft: DurableDraft) => void;
   recoveredDraftStale: boolean;
   draftLoadError: string;
   unsavedPrompt: UnsavedPromptState | null;
@@ -407,7 +408,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [recoveredDraft, setRecoveredDraft] = useState<DurableDraft | null>(
     null
   );
-  const [recoveredDraftCount, setRecoveredDraftCount] = useState(0);
+  const [recoveryChoices, setRecoveryChoices] = useState<DurableDraft[]>([]);
   const [draftLoadError, setDraftLoadError] = useState("");
   const [draftLookupSeq, setDraftLookupSeq] = useState(0);
   const [unsavedPrompt, setUnsavedPrompt] = useState<UnsavedPromptState | null>(
@@ -720,7 +721,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!drawerOpen || !selectedNote || datasetScale !== "demo" || !disk) {
       setRecoveredDraft(null);
-      setRecoveredDraftCount(0);
+      setRecoveryChoices([]);
       setDraftLoadError("");
       return;
     }
@@ -782,7 +783,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       const candidates = Array.from(bySession.values());
       if (candidates.length === 0) {
         setRecoveredDraft(null);
-        setRecoveredDraftCount(0);
+        setRecoveryChoices([]);
         return;
       }
       // Prefer this window's own session draft first, then newest across sessions
@@ -793,7 +794,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
           return 1;
         return b.savedAt.localeCompare(a.savedAt);
       });
-      setRecoveredDraftCount(candidates.length);
+      setRecoveryChoices(candidates);
       setRecoveredDraft(candidates[0]);
     })();
 
@@ -1914,7 +1915,8 @@ ${input.body}
       isDirty,
       activeConflict,
       recoveredDraft,
-      recoveredDraftCount,
+      recoveryChoices,
+      selectCheckpoint: setRecoveredDraft,
       recoveredDraftStale,
       draftLoadError,
       unsavedPrompt,
@@ -1988,7 +1990,7 @@ ${input.body}
       activeAgent,
       activeConflict,
       recoveredDraft,
-      recoveredDraftCount,
+      recoveryChoices,
       recoveredDraftStale,
       draftLoadError,
       restoreRecoveredDraft,
