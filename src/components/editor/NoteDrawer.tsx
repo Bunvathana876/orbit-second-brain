@@ -26,7 +26,7 @@ import {
   slugifyHeading,
 } from "@/lib/markdown/parser";
 import { MarkdownRenderer } from "@/components/editor/MarkdownRenderer";
-import { EditorMode } from "@/types/orbit";
+import { EditorMode, IndexedNote } from "@/types/orbit";
 
 export function NoteDrawer() {
   const {
@@ -69,6 +69,47 @@ export function NoteDrawer() {
   const readerContainerRef = useRef<HTMLDivElement>(null);
 
   const liveParsed = useMemo(() => parseFrontmatter(draftContent), [draftContent]);
+
+  const [linkQuery, setLinkQuery] = React.useState<string | null>(null);
+  const [highlight, setHighlight] = React.useState(0);
+  const composing = useRef(false);
+  const matches = useMemo(() => {
+    if (linkQuery === null) return [];
+    const q = linkQuery.toLowerCase().normalize();
+    const results: IndexedNote[] = [];
+    for (const note of index.notes) {
+      if (/[#|[\]]/.test(note.path)) continue;
+      if (note.search.path.includes(q) || note.search.aliases.some(a => a.normalize().includes(q)))
+        results.push(note);
+      if (results.length === 5) break;
+    }
+    return results;
+  }, [index.notes, linkQuery]);
+
+  function suggest(el: HTMLTextAreaElement) {
+    const query = el.value.slice(0, el.selectionStart).match(/\[\[([^\[\]#|\r\n]*)$/)?.[1];
+    setLinkQuery(composing.current ? null : query ?? null);
+    setHighlight(0);
+  }
+
+  function insertLink(note: IndexedNote) {
+    const el = textareaRef.current;
+    if (!el || el.readOnly || linkQuery === null) return;
+    const end = el.selectionStart;
+    const start = end - linkQuery.length;
+    if (el.value.slice(start - 2, end) !== "[[" + linkQuery) return;
+    const target = note.hasDuplicateTitle
+      ? (note.folder === "/" ? "/" : "") + note.path.slice(0, -3)
+      : note.title;
+    el.focus();
+    el.setSelectionRange(start, end + (el.value.startsWith("]]", end) ? 2 : 0));
+    // Native insertion keeps the completion in the textarea undo stack.
+    if (!document.execCommand("insertText", false, target + "]]")) {
+      el.setRangeText(target + "]]", el.selectionStart, el.selectionEnd, "end");
+      setDraftContent(preserveLineEndings(draftContent, el.value));
+    }
+    setLinkQuery(null);
+  }
 
   if (!drawerOpen || !selectedNote) {
     return null;
@@ -600,11 +641,53 @@ export function NoteDrawer() {
               id="orbit-markdown-editor"
               value={draftContent}
               readOnly={!editable}
-              onChange={(e) => setDraftContent(preserveLineEndings(draftContent, e.target.value))}
+              onChange={e => {
+                setDraftContent(preserveLineEndings(draftContent, e.target.value));
+                suggest(e.currentTarget);
+              }}
+              onCompositionStart={() => { composing.current = true; setLinkQuery(null); }}
+              onCompositionEnd={e => { composing.current = false; suggest(e.currentTarget); }}
+              onBlur={() => setLinkQuery(null)}
+              onClick={() => setLinkQuery(null)}
+              aria-autocomplete="list"
+              aria-controls={matches.length ? "link-options" : undefined}
+              aria-activedescendant={matches[highlight] ? "link-" + highlight : undefined}
+              onKeyDown={e => {
+                if (!matches.length || e.nativeEvent.isComposing || composing.current) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHighlight((highlight + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+                } else if (e.key === "Enter" && matches[highlight]) {
+                  e.preventDefault();
+                  insertLink(matches[highlight]);
+                } else if (["Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+                  if (e.key === "Escape") e.preventDefault();
+                  setLinkQuery(null);
+                }
+              }}
               spellCheck={false}
               className="w-full flex-1 resize-none bg-transparent p-4 sm:p-6 font-mono text-[13.5px] leading-[1.7] text-orbit-ivory placeholder:text-orbit-muted focus:outline-none"
               placeholder="Write UTF-8 Markdown in English or Khmer..."
             />
+            {matches.length > 0 && (
+              <div id="link-options" role="listbox" aria-label="Link suggestions" className="max-h-40 overflow-auto p-1 text-xs">
+                {matches.map((note, i) => (
+                  <button
+                    type="button"
+                    role="option"
+                    id={"link-" + i}
+                    key={note.id}
+                    tabIndex={-1}
+                    aria-selected={highlight === i}
+                    className="block w-full truncate rounded px-3 py-1.5 text-left hover:bg-orbit-hover aria-selected:bg-orbit-elevated aria-selected:text-orbit-accent"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => insertLink(note)}
+                  >
+                    {note.path}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

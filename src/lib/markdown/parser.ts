@@ -427,7 +427,7 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
       let status: ResolvedWikiLink["status"] = "unresolved";
       let candidateIds: string[] | undefined;
 
-      const exact = byExactPath.get(key);
+      const exact = byExactPath.get(key.replace(/^\//, ""));
       const matches = !key
         ? [note]
         : key.includes("/") && exact

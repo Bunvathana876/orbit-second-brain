@@ -128,6 +128,14 @@ test("changed, created, removed and renamed files invalidate a snapshot", async 
   assert.equal((await repo.listNotes()).length, 1);
 });
 
+test("an explicit root path resolves a duplicate title", async t => {
+  const { repo } = setup(t);
+  await repo.saveNote({ ...input, title: "Target" });
+  await repo.saveNote({ ...input, title: "Target", folder: "/" });
+  const { note } = await repo.saveNote({ ...input, rawContent: "[[/Target]]" });
+  assert.equal(buildVaultIndex(await repo.listNotes()).notesById[note.id].outgoingLinks[0].targetId, "Target.md");
+});
+
 test("duplicate filenames, ambiguous titles, heading links, aliases, code and search", async (t) => {
   const { repo } = setup(t);
   const { note } = await repo.saveNote({
