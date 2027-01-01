@@ -130,6 +130,16 @@ test("changed, created, removed and renamed files invalidate a snapshot", async 
   assert.equal((await repo.listNotes()).length, 1);
 });
 
+test("relative links resolve inside the indexed vault only", async t => {
+  const { repo } = setup(t);
+  const { note } = await repo.saveNote({ ...input, folder: "Docs", title: "Two Words", rawContent: "# Plan" });
+  const rawContent = "[[../Two Words]] [go](../Two%20Words.md#Plan) [[../../../Docs/Two Words]] [remote](https://invalid.example/a.md) `[[./code]]`";
+  const source = await repo.saveNote({ ...input, folder: "Docs/Sub", rawContent });
+  const entry = buildVaultIndex(await repo.listNotes()).notesById[source.note.id];
+  assert.deepEqual(entry.outgoingLinks.map(l => l.targetId), [note.id, note.id, null]);
+  assert.equal(entry.rawContent, rawContent);
+});
+
 test("an explicit root path resolves a duplicate title", async t => {
   const { repo } = setup(t);
   await repo.saveNote({ ...input, title: "Target" });

@@ -190,7 +190,7 @@ export function extractWikiLinks(
   const maskedLines = masked.split(/\r?\n/);
   const links: RawWikiLink[] = [];
 
-  const wikiRegex = /\[\[([^\[\]\r\n]+)\]\]/g;
+  const wikiRegex = /\[\[([^\[\]\r\n]+)\]\]|(?<!!)\[([^\[\]\r\n]*)\]\(([^():?#\r\n]+\.md(?:#[^()\r\n]+)?)\)/gi;
 
   for (let i = 0; i < maskedLines.length; i++) {
     const lineText = maskedLines[i];
@@ -199,7 +199,14 @@ export function extractWikiLinks(
     wikiRegex.lastIndex = 0;
 
     while ((match = wikiRegex.exec(lineText)) !== null) {
-      const inner = match[1].trim();
+      let inner = match[1]?.trim();
+      if (match[3]) {
+        try {
+          const path = decodeURIComponent(match[3]);
+          if (path.startsWith("/") || /[:\\|\r\n]/.test(path)) continue;
+          inner = "./" + path + "|" + match[2];
+        } catch { continue; }
+      }
       if (!inner) continue;
 
       const [targetAndHeading, labelPart] = inner.split("|");
@@ -386,6 +393,19 @@ export function updateVaultIndex(
 /**
  * Builds the full in-memory search & link graph index across all notes.
  */
+function relativePath(source: string, target: string) {
+  const parts = normalizeLookupKey(source).split("/").slice(0, -1);
+  for (const segment of target.split("/")) {
+    if (segment === ".") continue;
+    if (segment === "..") {
+      if (!parts.length) return "";
+      parts.pop();
+    } else if (segment) parts.push(segment);
+    else return "";
+  }
+  return parts.join("/");
+}
+
 export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
   const byExactPath = new Map<string, VaultNote>();
   const byTitle = new Map<string, VaultNote[]>();
@@ -427,9 +447,11 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
       let status: ResolvedWikiLink["status"] = "unresolved";
       let candidateIds: string[] | undefined;
 
-      const exact = byExactPath.get(key.replace(/^\//, ""));
+      const relative = /^\.\.?\//.test(key);
+      const exact = byExactPath.get(relative ? relativePath(note.path, key) : key.replace(/^\//, ""));
       const matches = !key
         ? [note]
+        : relative ? (exact ? [exact] : [])
         : key.includes("/") && exact
           ? [exact]
           : (byTitle.get(key) ?? byAlias.get(key) ?? []);

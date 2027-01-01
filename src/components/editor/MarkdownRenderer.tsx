@@ -169,7 +169,7 @@ export function MarkdownRenderer({
   const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
     // Tokenize inline code, WikiLinks, bold, italic, and #tags safely
     const tokenRegex =
-      /(`[^`]+`|\[\[[^\[\]\r\n]+\]\]|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?:^|\s)#[\p{L}\p{M}][\p{L}\p{M}\p{N}_/-]{1,40})/gu;
+      /(`[^`]+`|\[\[[^\[\]\r\n]+\]\]|(?<!!)\[[^\[\]\r\n]*\]\([^():?#\r\n]+\.[mM][dD](?:#[^()\r\n]+)?\)|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?:^|\s)#[\p{L}\p{M}][\p{L}\p{M}\p{N}_/-]{1,40})/gu;
     const nodes: React.ReactNode[] = [];
     let lastIdx = 0;
     let match: RegExpExecArray | null;
@@ -197,6 +197,14 @@ export function MarkdownRenderer({
             {resolveInlineWikiLink(token.slice(2, -2))}
           </React.Fragment>
         );
+      } else if (token.startsWith("[")) {
+        const link = outgoingLinks.find(l => l.raw === token);
+        nodes.push(link?.targetId ? (
+          <button key={key} type="button" className="text-orbit-development underline"
+            onClick={() => onNavigateNote(link.targetId!, link.heading)}>
+            {link.label || link.target}
+          </button>
+        ) : token);
       } else if (token.startsWith("**") && token.endsWith("**")) {
         nodes.push(
           <strong key={key} className="font-semibold text-orbit-ivory">
