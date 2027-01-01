@@ -215,6 +215,8 @@ function LabelProjectionSync({
       const el = noteElsRef.current.get(item.note.id);
       if (!el) return;
 
+      const selectedGraph = mapMode === "graph" && item.isSelected;
+      if (selectedGraph) el.style.visibility = "hidden";
       const mustAttempt =
         item.isSelected ||
         item.isHovered ||
@@ -258,13 +260,21 @@ function LabelProjectionSync({
         return;
       }
 
-      const x = scratchVec.x * halfW + halfW;
-      const y = -scratchVec.y * halfH + halfH - 6;
+      let x = scratchVec.x * halfW + halfW;
+      let y = -scratchVec.y * halfH + halfH - 6;
 
       const halfLabelW = Math.min(
         92,
         Math.max(34, item.note.title.length * 3.7 + 10)
       );
+      if (selectedGraph) {
+        if (x < 0 || x > size.width || y < 0 || y > size.height) {
+          el.style.opacity = "0";
+          return;
+        }
+        x = Math.max(minX + halfLabelW, Math.min(maxX - halfLabelW, x));
+        y = Math.max(minY + 22, Math.min(maxY - 2, y));
+      }
       const box: Box2D = {
         l: x - halfLabelW,
         t: y - 22,
@@ -285,6 +295,7 @@ function LabelProjectionSync({
       }
 
       placed.push(box);
+      el.style.visibility = "visible";
       visibleNotesCount++;
       el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
       el.style.opacity = "1";
@@ -425,6 +436,7 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
     zoomDeltaSignal,
     setHoveredNoteId,
     selectStar,
+    openNoteInDrawer,
     selectFolder,
     focusNote,
     reportFps,
@@ -530,7 +542,7 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
       return { note, priority, isSelected, isHovered, isDirect, isNeighbor };
     });
 
-    scored.sort((a, b) => b.priority - a.priority);
+    scored.sort((a, b) => Number(b.isSelected) - Number(a.isSelected) || b.priority - a.priority);
     if (hasFocusFilter) {
       return scored
         .filter((s) => s.isSelected || s.isHovered || s.isNeighbor)
@@ -781,7 +793,15 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
                     : "text-orbit-secondary drop-shadow-[0_1px_6px_rgba(3,6,11,0.98)]"
             }`}
           >
-            {note.title}
+            {isSelected && preferences.mapMode === "graph" ? (
+              <button
+                type="button"
+                aria-label={`Open graph note ${note.path}`}
+                title={note.path}
+                className="pointer-events-auto block max-w-full truncate leading-5"
+                onClick={() => openNoteInDrawer(note.id, "read")}
+              >{note.title}</button>
+            ) : note.title}
           </div>
         ))}
 

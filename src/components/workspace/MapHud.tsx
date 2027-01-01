@@ -324,7 +324,7 @@ export function MapHud() {
                 </div>
 
                 {/* Title & Path */}
-                <h2 className="mt-1 truncate text-[19px] font-semibold tracking-tight text-orbit-text">
+                <h2 title={selectedNote.path} className="mt-1 line-clamp-2 break-words text-[19px] font-semibold tracking-tight text-orbit-text">
                   {selectedNote.title}
                 </h2>
                 <div className="truncate font-mono text-[11px] text-orbit-muted">
@@ -418,7 +418,7 @@ export function MapHud() {
                             type="button"
                             onClick={() => selectStar(neighbor.id)}
                             onDoubleClick={() => focusNote(neighbor.id)}
-                            title="Click to preview · Double-click to Focus"
+                            title={neighbor.path}
                             className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px] transition-colors ${
                               isDirect
                                 ? "border-orbit-border bg-orbit-elevated/85 text-orbit-text hover:border-orbit-nav/60 hover:bg-orbit-hover"
@@ -431,7 +431,7 @@ export function MapHud() {
                                 backgroundColor: folderColor(neighbor.folder),
                               }}
                             />
-                            <span className="truncate">{neighbor.title}</span>
+                            <span className="truncate">{neighbor.hasDuplicateTitle ? neighbor.path : neighbor.title}</span>
                           </button>
                         );
                       })}

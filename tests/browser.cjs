@@ -777,6 +777,12 @@ async function test() {
       "true"
     );
     await button(restart, "Close note panel").click();
+    await restart.keyboard.press("Meta+k");
+    await restart.locator("#orbit-command-input").fill("Projects/East/Brief.md");
+    await button(restart, "Locate Projects/East/Brief.md on 3D map").click();
+    await button(restart, "Open graph note Projects/East/Brief.md").click();
+    await restart.getByText("East team", { exact: true }).first().waitFor();
+    await button(restart, "Close note panel").click();
     await open(restart, "EmbedDemo", "EmbedDemo");
     await button(restart, /Local preview.*Preview text/).click();
     await button(restart, "Close note panel").click();
