@@ -658,6 +658,10 @@ async function test() {
 
     const linkSource = path.join(vault, "Projects/LinkReview.md");
     const originalLink = "[[Brief#Plan|Project plan]]";
+    const blockText = "Long paragraph\r\n\r\n".repeat(60) + "ពាក្យ ^block-1";
+    const blockFile = path.join(vault, "Projects/BlockTarget.md");
+    fs.writeFileSync(blockFile, blockText);
+    fs.writeFileSync(path.join(vault, "Projects/BlockSource.md"), "[[BlockTarget#^block-1|Jump to block]]");
     fs.writeFileSync(linkSource, originalLink);
     for (const team of ["East", "West"]) {
       const folder = path.join(vault, "Projects", team);
@@ -716,6 +720,14 @@ async function test() {
       "true"
     );
     await button(restart, "Close note panel").click();
+    await open(restart, "BlockSource", "BlockSource");
+    await button(restart, "Jump to block").click();
+    const anchor = restart.locator('[data-block="^block-1"]');
+    await until(async () => {
+      const box = await anchor.boundingBox();
+      return box && box.y > 0 && box.y < 900;
+    });
+    assert.equal(read(blockFile), blockText);
     await open(restart, "Brief", "Projects/East/Brief.md");
     await restart.getByText("East team", { exact: true }).first().waitFor();
     await open(restart, "LinkReview", "LinkReview");

@@ -157,6 +157,13 @@ export function NoteDrawer() {
   const handleNavigateWikiLink = (targetId: string, heading?: string) => {
     openNoteInDrawer(targetId, "read");
     if (heading) {
+      if (heading.startsWith("^")) {
+        requestAnimationFrame(() => {
+          const blocks = readerContainerRef.current?.querySelectorAll(`[data-block="${CSS.escape(heading)}"]`);
+          if (blocks?.length === 1) blocks[0].scrollIntoView({ block: "center" });
+        });
+        return;
+      }
       const slug = slugifyHeading(heading);
       if (!slug) return;
       window.setTimeout(() => {

@@ -338,6 +338,9 @@ function parseNote(note: VaultNote) {
       ])
     ),
     headings: extractHeadings(body, bodyStartLine),
+    blockIds: body.includes("^")
+      ? Array.from(maskCodeSegments(body).matchAll(/(?:^|[ \t])(\^[A-Za-z0-9-]+)[ \t]*$/gm), m => m[1])
+      : [],
     excerpt: createCleanExcerpt(body, note.title),
     wordCount: countWords(body),
   };
@@ -369,6 +372,7 @@ export function updateVaultIndex(
       JSON.stringify(parsed.frontmatter.aliases) !==
         JSON.stringify(prior.frontmatter.aliases) ||
       JSON.stringify(parsed.tags) !== JSON.stringify(prior.tags) ||
+      JSON.stringify(parsed.blockIds) !== JSON.stringify(prior.blockIds) ||
       JSON.stringify(parsed.headings) !== JSON.stringify(prior.headings) ||
       rawLinks.length !== prior.outgoingLinks.length ||
       rawLinks.some((link, j) => {
@@ -458,13 +462,11 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
       if (matches.length === 1) {
         targetId = matches[0].id;
         const heading = rawLink.heading;
-        status =
-          heading &&
-          !parsedMap
-            .get(targetId)
-            ?.headings.some((h) => h.slug === slugifyHeading(heading))
-            ? "missing-heading"
-            : "resolved";
+        const target = parsedMap.get(targetId)!;
+        const found = !heading || (heading.startsWith("^")
+          ? target.blockIds.filter(id => id === heading).length === 1
+          : target.headings.some(h => h.slug === slugifyHeading(heading)));
+        status = found ? "resolved" : "missing-heading";
       } else if (matches.length > 1) {
         status = "ambiguous";
         candidateIds = matches.map((c) => c.id);
@@ -556,6 +558,7 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
       excerpt: parsed.excerpt,
       tags: parsed.tags,
       headings: parsed.headings,
+      blockIds: parsed.blockIds,
       outgoingLinks,
       backlinks,
       degree,

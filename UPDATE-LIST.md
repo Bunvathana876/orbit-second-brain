@@ -111,4 +111,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 14 | 2027-01-01 · `3a92a03` | 35 Node, 9 Chrome, types, lint, build | Synthetic only | Chrome reload restored filters and updated results after additions and deletion. |
 | 15 | 2027-01-01 · `1cfb596` | 36 Node, 9 Chrome, types, lint, build | Synthetic only | Midnight, nested path, template and repeated Today checks passed. |
 | 16 | 2027-01-01 · `4c3f3f9` | 37 Node, 9 Chrome, types, lint, build | Synthetic only | Local Monday to Sunday across years, cancellation, source links and repeat creation checked. |
-| 17a | 2027-01-01 · 17a | 38 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Relative paths, encoded spaces, root escape and Chrome navigation. |
+| 17a | 2027-01-01 · `0b7bfcd` | 38 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Relative paths, encoded spaces, root escape and Chrome navigation. |
+| 17b | 2027-01-01 · 17b | 39 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Unique line anchors, duplicate and fenced IDs, CRLF preservation and reader scroll. |

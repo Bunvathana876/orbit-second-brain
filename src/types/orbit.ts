@@ -121,6 +121,7 @@ export interface IndexedNote extends VaultNote {
   excerpt: string;
   tags: string[];
   headings: NoteHeading[];
+  blockIds: string[];
   outgoingLinks: ResolvedWikiLink[];
   backlinks: BacklinkItem[];
   degree: number;

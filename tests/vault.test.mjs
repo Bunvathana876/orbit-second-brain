@@ -130,6 +130,17 @@ test("changed, created, removed and renamed files invalidate a snapshot", async 
   assert.equal((await repo.listNotes()).length, 1);
 });
 
+test("block references ignore code and refresh when the anchor changes", async t => {
+  const { repo } = setup(t);
+  const { note } = await repo.saveNote({ ...input, title: "Block", rawContent: "Line ^abc-1\n~~~\ncode ^hidden\n~~~" });
+  const source = await repo.saveNote({ ...input, rawContent: "[[Block#^abc-1]] [[Block#^hidden]]" });
+  const index = buildVaultIndex(await repo.listNotes());
+  assert.deepEqual(index.notesById[source.note.id].outgoingLinks.map(l => l.status), ["resolved", "missing-heading"]);
+  await repo.saveNote(edit(note, "Line ^abc-1\nRepeated ^abc-1"));
+  const next = updateVaultIndex(await repo.listNotes(), index);
+  assert.equal(next.notesById[source.note.id].outgoingLinks[0].status, "missing-heading");
+});
+
 test("relative links resolve inside the indexed vault only", async t => {
   const { repo } = setup(t);
   const { note } = await repo.saveNote({ ...input, folder: "Docs", title: "Two Words", rawContent: "# Plan" });

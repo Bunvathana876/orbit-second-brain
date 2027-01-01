@@ -167,6 +167,8 @@ export function MarkdownRenderer({
   };
 
   const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
+    const block = text.match(/(?:^|[ \t])(\^[A-Za-z0-9-]+)[ \t]*$/);
+    if (block) text = text.slice(0, block.index);
     // Tokenize inline code, WikiLinks, bold, italic, and #tags safely
     const tokenRegex =
       /(`[^`]+`|\[\[[^\[\]\r\n]+\]\]|(?<!!)\[[^\[\]\r\n]*\]\([^():?#\r\n]+\.[mM][dD](?:#[^()\r\n]+)?\)|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|(?:^|\s)#[\p{L}\p{M}][\p{L}\p{M}\p{N}_/-]{1,40})/gu;
@@ -243,6 +245,7 @@ export function MarkdownRenderer({
       nodes.push(text.slice(lastIdx));
     }
 
+    if (block) nodes.push(<span key="block" data-block={block[1]} />);
     return nodes;
   };
 
@@ -512,7 +515,11 @@ export function MarkdownRenderer({
         key={`p-${i}`}
         className="my-3 text-[16.5px] leading-[1.76] text-orbit-text/92"
       >
-        {renderInline(paraLines.join(" "), `p-${i}`)}
+        {paraLines.map((part, lineIndex) => (
+          <React.Fragment key={lineIndex}>
+            {lineIndex > 0 && " "}{renderInline(part, `p-${i}-${lineIndex}`)}
+          </React.Fragment>
+        ))}
       </p>
     );
   }
