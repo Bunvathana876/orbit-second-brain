@@ -666,6 +666,31 @@ async function test() {
       "PASS New Note modal immediate reopen/prefill and native undo/redo isolation"
     );
 
+    // Simulate the usable area above a keyboard. Real phone behavior needs a device.
+    for (const [width, height] of [[390, 490], [844, 190]]) {
+      const narrow = await context.newPage();
+      await narrow.setViewportSize({ width, height });
+      await narrow.goto(url);
+      await button(narrow, /New note/).click();
+      await button(narrow, "Cancel").click();
+      await button(narrow, /New note/).click();
+      const title = "Narrow" + width;
+      await narrow.locator("#new-note-title-input").fill(title);
+      await narrow.locator("#new-note-body-textarea").fill("initial");
+      await button(narrow, "Create note").click();
+      await editor(narrow).fill("pending");
+      const original = path.join(vault, "Projects", title + ".md");
+      fs.writeFileSync(original, "external");
+      await narrow.keyboard.press("Meta+s");
+      await button(narrow, "Load external").click({ trial: true });
+      await button(narrow, "Save as copy").click();
+      const copyPath = path.join(vault, "Projects", title + " (Orbit copy).md");
+      await until(() => fs.existsSync(copyPath));
+      assert.equal(read(original), "external");
+      assert.equal(read(copyPath), "pending");
+      await narrow.close();
+    }
+
     const linkSource = path.join(vault, "Projects/LinkReview.md");
     const originalLink = "[[Brief#Plan|Project plan]]";
     fs.writeFileSync(path.join(vault, "Projects/Embedded.md"), "Preview text ![[EmbedDemo]]");
