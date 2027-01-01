@@ -95,3 +95,16 @@ Verified against newly created disposable synthetic vaults only (pre-change back
 ### Follow-up verification
 
 Both changes were tested separately in disposable production builds. Each passed 31 Node tests, typecheck, lint, build and the benchmark. Chrome passed all eight checks for duplicate-title navigation and all nine after the editor fixes. The editor check also confirms that declining the Escape discard prompt preserves the title and that undo during a delayed save writes the restored text back to disk. The final 10,000-note run indexed in 213.44 ms with median search at 3.70 ms and p95 at 5.85 ms.
+
+### Full restart checks · 1 January 2027 · cee99ed
+
+Used a disposable vault and state folder, Node 24, production Next and a fresh Chrome profile after each forced server exit. The saved starting text was `saved`. A temporary server-only test hook interrupted the synthetic target just before rename. A separate browser test held back the response after publication.
+
+| Interruption | Disk after restart | Recoverable text |
+| --- | --- | --- |
+| Unsaved, before the first checkpoint | saved | Only `saved`. The last keystrokes were lost. |
+| Successful checkpoint response | saved | Restore draft returned `pending After`. |
+| During save, immediately before rename | saved | Restore draft returned `pending MidSave`. |
+| After publication while the UI showed Saving | pending InFlight | The new file opened directly. |
+
+No confirmed checkpoint was lost and no premature saved indication was observed. The first attempt to interrupt rename missed the canonical temporary path. The repeat verified termination at the intended call. These checks simulate process failure, not power loss.
