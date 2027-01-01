@@ -862,7 +862,8 @@ async function test() {
     await browser.close();
   }
 }
-test()
+const run = process.argv.includes("--interactions") ? require("./interactions.cjs") : test;
+run({ vault, url, start, stop, button, tab })
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

@@ -46,3 +46,23 @@ The original 22-note demo issued 1,198 WebGL draws in 1.5 seconds behind List vi
 - Chrome’s GPU process resident memory ranged from 110 to 138 MiB and ended at 112. Cumulative GPU-process CPU time increased by 111.47 seconds between the first and last readings. This is process CPU time. Hardware GPU utilization, dedicated GPU allocations, energy use, frame-time percentiles and thermal throttling were not measured.
 
 The CSV records sample number, mode, elapsed seconds, resource counts, draw calls, animation callbacks per second, collected JS heap in MiB, DOM nodes, GPU-process RSS in MiB and cumulative GPU-process CPU seconds. The automated benchmark covers the first two tables. Browser figures came from a separate Playwright measurement harness.
+
+## Dense interaction baseline · 1 January 2027
+
+After the production build, use the [QA](QA.md) Playwright environment and run
+`node tests/browser.cjs --interactions` with NODE_PATH set to the temporary tools directory's node_modules.
+On the same M1 Pro, each size starts a fresh read-only server and Chrome at 1440×900.
+The fixture grows in stages, with 80% in Projects, ten links per note and 800 bilingual
+lines in every fiftieth note. Search spans navigation through the visible result for
+the last title. Switches include automation, selected tab and two animation frames,
+with 400 ms between samples. Heap is collected JS memory before switching and after
+nine switches. Graph CPU time is a separate Node layout. Polls include local HTTP
+and response body reads. The changed poll follows an append to one synthetic file.
+Times are single observations in ms and can vary with load.
+
+| Notes | Search | Max Galaxy / Graph / Black hole | Graph visits | Heap MiB | Graph CPU | Same / changed poll | Changed bytes |
+| ---: | ---: | --- | --- | --- | ---: | --- | ---: |
+| 100 | 213 | 113 / 82 / 66 | 82 / 65 / 65 | 8.6 → 10.1 | 20 | 6 / 7 | 102591 |
+| 1000 | 342 | 119 / 116 / 66 | 116 / 66 / 65 | 15.9 → 17.6 | 22 | 9 / 15 | 1036580 |
+| 5000 | 1024 | 117 / 135 / 80 | 135 / 69 / 84 | 48.9 → 51.0 | 44 | 30 / 51 | 5239942 |
+| 10000 | 1064 | 145 / 241 / 108 | 241 / 107 / 106 | 89.5 → 92.7 | 89 | 59 / 99 | 10494184 |

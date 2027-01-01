@@ -65,7 +65,7 @@ Keep the approved map design. Improve navigation and legibility before adding ef
 
 ## Performance and maintenance
 
-- [ ] **24 · Measure real interaction delays.** Repeat [the benchmark](docs/PERFORMANCE.md) with 100, 1,000, 5,000 and 10,000 notes. Add uneven folders, long notes and dense links. Measure time to usable search, map switch stalls and memory after repeated switches on the same machine.
+- [x] **24 · Measure real interaction delays.** Repeat [the benchmark](docs/PERFORMANCE.md) with 100, 1,000, 5,000 and 10,000 notes. Add uneven folders, long notes and dense links. Measure time to usable search, map switch stalls and memory after repeated switches on the same machine.
 - [ ] **25 · Optimize the measured bottleneck.** If polling dominates, measure changed bytes and scan time. If Graph blocks input, measure layout time separately. Change one cause, rerun 24 and keep the change only if the same workload improves without stale results or broken navigation.
 - [ ] **26 · Make a clean checkout repeatable.** Run the documented setup with Node 24 in an isolated workspace. Verify the demo starts with 22 notes and the browser suite runs without a personal configuration. Reconcile stale setup and handoff instructions without rewriting historical results.
 - [ ] **27 · Replace deprecated lint tooling.** Preserve the existing checks when moving away from `next lint`. Run the old and new commands on the same source and a temporary intentional violation. Confirm both catch it before removing the old command.
@@ -119,4 +119,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 20 | 2027-01-01 · `fe9cb2b` | 40 Node, 9 Chrome, types, lint, build | Physical phone with keyboard in both orientations | Mac Safari 26.5.2 Create, Cancel, edit and conflict copy passed. Simulated Chrome 390×490 and 844×190 passed. |
 | 21 | 2027-01-01 · `a8b67fd` | 40 Node, 9 Chrome, types, lint, build | Chrome reported both automated tabs visible, so background visibility was simulated | Stable frames under reduced motion and pause. Zoom and mode switches changed frames. Simulated hidden draws stopped and resumed. List count and duplicate paths verified. |
 | 22 | 2027-01-01 · `a868649` | 40 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | 64 neighbors, Khmer title and duplicate names. Back restored the selected projection and depth. Exact pose and filters covered in Node. |
-| 23 | 2027-01-01 · 23 | 41 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Two repeated links retained two source lines on one edge. Chrome opened the source through the Graph inspector. |
+| 23 | 2027-01-01 · `9b17d50` | 41 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Two repeated links retained two source lines on one edge. Chrome opened the source through the Graph inspector. |
+| 24 | 2027-01-01 · 24 | 41 Node, 9 Chrome, types, lint, build, benchmark | Single machine, synthetic data | Four sizes from 100 to 10000 with ten links per note. At 10000, first result 1064 ms, first Graph 241 ms, heap 89.5 to 92.7 MiB. See PERFORMANCE. |
