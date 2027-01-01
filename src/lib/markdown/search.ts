@@ -9,6 +9,7 @@ export function searchNotes(
   limit = Infinity
 ) {
   const q = query.trim().toLowerCase();
+  const pathQuery = q.normalize().replace(/\.md$/, "");
   const scored: { note: IndexedNote; score: number }[] = [];
 
   for (const note of notes) {
@@ -26,7 +27,8 @@ export function searchNotes(
     const folderLower = note.search.folder;
     const bodyLower = note.search.body;
 
-    if (titleLower === q) score += 120;
+    if (note.search.path === pathQuery && (q.includes("/") || q.endsWith(".md"))) score += 260;
+    else if (titleLower === q) score += 120;
     else if (titleLower.startsWith(q)) score += 80;
     else if (titleLower.includes(q)) score += 55;
 

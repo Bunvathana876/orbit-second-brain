@@ -137,7 +137,7 @@ export function ListViewFallback() {
                         className="max-w-[calc(100vw-13rem)] sm:max-w-xs lg:max-w-sm text-left group"
                       >
                         <span className="block truncate font-medium text-orbit-ivory group-hover:text-orbit-accent">
-                          {note.title}
+                          {note.hasDuplicateTitle ? note.path : note.title}
                         </span>
                         <span className="block truncate text-[12px] text-orbit-muted">
                           <span className="sm:hidden">{note.folder} · {note.degree} links · </span>{note.excerpt}
@@ -192,7 +192,7 @@ export function ListViewFallback() {
                         <button
                           type="button"
                           onClick={() => openNoteInDrawer(note.id, "read")}
-                          aria-label={`Open ${note.title}`}
+                          aria-label={`Open ${note.hasDuplicateTitle ? note.path : note.title}`}
                           className="inline-flex h-7 items-center gap-1 rounded-md bg-orbit-elevated px-2.5 text-[12px] text-orbit-ivory ring-1 ring-white/[0.08] hover:bg-orbit-hover"
                         >
                           <BookOpen className="h-3 w-3" strokeWidth={1.5} />

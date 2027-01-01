@@ -59,6 +59,7 @@ export function NoteDrawer() {
     openAgentModal,
   } = useOrbit();
 
+  const [choices, setChoices] = React.useState<{ ids: string[]; heading?: string } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const readerContainerRef = useRef<HTMLDivElement>(null);
 
@@ -118,6 +119,17 @@ export function NoteDrawer() {
     }
   };
 
+  const renderChoices = (label: string, ids: string[], heading?: string) => (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      className="rounded bg-orbit-journal/10 px-1.5 py-0.5 text-orbit-journal hover:underline"
+      onClick={() => setChoices({ ids, heading })}
+    >
+      {label} · {ids.length} matches
+    </button>
+  );
+
   return (
     <aside
       aria-label={`Note reader and editor: ${selectedNote.title}`}
@@ -127,6 +139,38 @@ export function NoteDrawer() {
           : "fixed inset-0 w-full lg:relative lg:inset-auto lg:w-[490px] xl:w-[540px]"
       }`}
     >
+      {choices && (
+        <dialog
+          ref={(el) => { if (el && !el.open) el.showModal(); }}
+          aria-label="Choose a linked note"
+          onClose={() => setChoices(null)}
+          className="m-auto max-h-[70vh] w-[min(92vw,30rem)] rounded-2xl border border-orbit-border bg-orbit-panel p-5 text-orbit-text backdrop:bg-black/60"
+        >
+          <h2 className="font-medium">Choose a linked note</h2>
+          <p className="mb-3 mt-1 text-sm text-orbit-secondary">
+            Opening a note here leaves the original link unchanged.
+          </p>
+          {choices.ids.map((id) => {
+            const note = index.notesById[id];
+            return note && (
+              <button
+                key={id}
+                type="button"
+                className="block w-full break-all rounded-lg px-3 py-2 text-left text-sm hover:bg-orbit-hover"
+                onClick={() => {
+                  setChoices(null);
+                  handleNavigateWikiLink(id, choices.heading);
+                }}
+              >
+                {note.path}
+              </button>
+            );
+          })}
+          <form method="dialog" className="mt-3 text-right">
+            <button className="px-3 py-1 text-sm text-orbit-secondary">Cancel</button>
+          </form>
+        </dialog>
+      )}
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-4 py-2.5">
         {/* Path Breadcrumb */}
@@ -543,6 +587,7 @@ export function NoteDrawer() {
                 body={liveParsed.body}
                 outgoingLinks={selectedNote.outgoingLinks}
                 index={index}
+                renderChoices={renderChoices}
                 onNavigateNote={handleNavigateWikiLink}
                 onCreateMissingNote={createMissing}
               />
@@ -609,7 +654,11 @@ export function NoteDrawer() {
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {selectedNote.outgoingLinks.map((out, idx) => {
                         if (out.status === "ambiguous") {
-                          return <span key={idx} className="text-orbit-journal">Ambiguous · {out.candidateIds?.join(", ")}</span>;
+                          return (
+                            <React.Fragment key={idx}>
+                              {renderChoices(out.label || out.target, out.candidateIds ?? [], out.heading)}
+                            </React.Fragment>
+                          );
                         }
                         if (out.targetId) {
                           const targetNote = index.notesById[out.targetId];

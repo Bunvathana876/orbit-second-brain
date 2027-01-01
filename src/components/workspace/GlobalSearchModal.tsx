@@ -197,6 +197,7 @@ export function GlobalSearchModal() {
         className="max-h-[370px] overflow-y-auto divide-y divide-white/[0.04] p-2"
       >
         {results.map((note, idx) => {
+          const name = note.hasDuplicateTitle ? note.path : note.title;
           const active = idx === activeIndex;
           const isFav = favorites.includes(note.id);
           return (
@@ -233,6 +234,9 @@ export function GlobalSearchModal() {
                       {note.folder}
                     </span>
                   </div>
+                  {note.hasDuplicateTitle && (
+                    <p className="break-all font-mono text-xs text-orbit-accent">{note.path}</p>
+                  )}
                   <p className="mt-0.5 truncate text-[12.5px] text-orbit-secondary">
                     {note.excerpt}
                   </p>
@@ -247,7 +251,7 @@ export function GlobalSearchModal() {
                       toggleFocusOnNote(note.id);
                     }}
                     title="Locate star on map"
-                    aria-label={`Locate ${note.title} on 3D map`}
+                    aria-label={`Locate ${name} on 3D map`}
                     className="flex h-7 w-7 items-center justify-center rounded-md bg-orbit-elevated text-orbit-secondary ring-1 ring-white/[0.08] hover:text-orbit-ivory"
                   >
                     <Crosshair className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -258,7 +262,7 @@ export function GlobalSearchModal() {
                       setSearchOpen(false);
                       openNoteInDrawer(note.id, "read");
                     }}
-                    aria-label={`Read ${note.title}`}
+                    aria-label={`Read ${name}`}
                     className="flex h-7 items-center gap-1 rounded-md bg-orbit-elevated px-2 text-[11.5px] text-orbit-ivory ring-1 ring-white/[0.08] hover:bg-orbit-accent hover:text-orbit-void"
                   >
                     <BookOpen className="h-3 w-3" strokeWidth={1.5} />

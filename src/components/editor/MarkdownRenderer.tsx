@@ -17,6 +17,7 @@ interface MarkdownRendererProps {
   body: string;
   outgoingLinks: ResolvedWikiLink[];
   index: VaultIndex;
+  renderChoices: (label: string, ids: string[], heading?: string) => React.ReactNode;
   onNavigateNote: (noteId: string, heading?: string) => void;
   onCreateMissingNote: (title: string) => void;
 }
@@ -75,6 +76,7 @@ export function MarkdownRenderer({
   body,
   outgoingLinks,
   index,
+  renderChoices,
   onNavigateNote,
   onCreateMissingNote,
 }: MarkdownRendererProps) {
@@ -96,9 +98,7 @@ export function MarkdownRenderer({
     );
 
     if (matched?.status === "ambiguous") {
-      return <span className="text-orbit-journal" title={matched.candidateIds?.join(", ")}>
-        {displayLabel} (ambiguous · use folder path)
-      </span>;
+      return renderChoices(displayLabel, matched.candidateIds ?? [], matched.heading);
     }
     if (matched?.targetId && index.notesById[matched.targetId]) {
       const missingHeading = matched.status === "missing-heading";
@@ -127,12 +127,16 @@ export function MarkdownRenderer({
     }
 
     // Fallback direct lookup in case live editor preview hasn't been saved yet
-    const directFound = index.notes.find(
+    const candidates = matched ? [] : index.notes.filter(
       (n) =>
         n.path.replace(/\.md$/i, "").toLowerCase() ===
           cleanTarget.toLowerCase() ||
         n.title.toLowerCase() === cleanTarget.toLowerCase()
     );
+    if (candidates.length > 1) {
+      return renderChoices(displayLabel, candidates.map((n) => n.id), headingPart?.trim());
+    }
+    const [directFound] = candidates;
     if (directFound) {
       return (
         <button

@@ -426,6 +426,14 @@ async function test() {
       "PASS window.open session isolation, stale-draft conflict and refresh recovery"
     );
 
+    const linkSource = path.join(vault, "Projects/LinkReview.md");
+    const originalLink = "[[Brief#Plan|Project plan]]";
+    fs.writeFileSync(linkSource, originalLink);
+    for (const team of ["East", "West"]) {
+      const folder = path.join(vault, "Projects", team);
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "Brief.md"), "## Plan\n" + team + " team");
+    }
     await stop();
     await start(false);
     const restart = await context.newPage();
@@ -452,6 +460,21 @@ async function test() {
         .getAttribute("aria-selected"),
       "true"
     );
+    await button(restart, "Close note panel").click();
+    await open(restart, "Brief", "Projects/East/Brief.md");
+    await restart.getByText("East team", { exact: true }).first().waitFor();
+    await open(restart, "LinkReview", "LinkReview");
+    const choose = button(restart, "Project plan · 2 matches");
+    await choose.click();
+    const dialog = restart.getByRole("dialog", { name: "Choose a linked note" });
+    await dialog.waitFor();
+    await restart.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await choose.click();
+    await dialog.getByRole("button", { name: "Projects/West/Brief.md" }).click();
+    await restart.getByText("West team", { exact: true }).first().waitFor();
+    assert.equal(read(linkSource), originalLink);
+    console.log("PASS duplicate title search and read-only WikiLink choices");
     assert.deepEqual(errors, []);
     console.log(
       "PASS exit rescue, recovery, restart, read-only, preference and star persistence"

@@ -318,6 +318,7 @@ function parseNote(note: VaultNote) {
     body,
     search: {
       title: note.title.toLowerCase(),
+      path: normalizeLookupKey(note.path),
       body: body.toLowerCase(),
       folder: note.folder.toLowerCase(),
       aliases: frontmatter.aliases.map((a) => a.toLowerCase()),
@@ -526,6 +527,7 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
     const degree = uniqueNeighbors.size;
     const indexed: IndexedNote = {
       ...note,
+      hasDuplicateTitle: byTitle.get(normalizeLookupKey(note.title))!.length > 1,
       search: parsed.search,
       frontmatter: parsed.frontmatter,
       body: parsed.body,

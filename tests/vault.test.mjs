@@ -160,6 +160,12 @@ test("duplicate filenames, ambiguous titles, heading links, aliases, code and se
     ]
   );
   assert.equal(links[0].targetId, null);
+  assert.deepEqual(new Set(links[0].candidateIds), new Set([note.id, "Other/Target.md"]));
+  assert.equal(index.notesById[note.id].hasDuplicateTitle, true);
+  assert.equal(index.notesById[source.id].hasDuplicateTitle, false);
+  for (const path of ["work/2026/target.md", "Work/2026/Target", "Other/Target.md"]) {
+    assert.equal(searchNotes(index.notes, path)[0].id, path.startsWith("Other") ? "Other/Target.md" : note.id);
+  }
   assert.equal(links[1].label, "go");
   assert.equal(index.notesById[note.id].backlinks.length, 2);
   assert.equal(index.totalRealLinks, 1);

@@ -77,3 +77,9 @@ Phase 4.2–4.2.2 audited all storage, autosave, conflict, recovery, and read-on
 - `npm run typecheck`, `npm run lint`, `npm run build`, and `npm run benchmark`: **all passed**.
 - `tests/browser.cjs` (now including permanent `window.open` session isolation, stale-draft conflict, refresh recovery, and read-only preservation checks) and the Phase 4.2.1 corrupt-draft browser check: **all passed** (zero console/page errors, approved Phase 3.5 3D modes verified unchanged).
 - Full audit, test results, backup paths (`../orbit-backups/orbit-pre-phase4.2-20261230-152247`, `../orbit-backups/orbit-pre-phase4.2.1-20261230-160345`, `../orbit-backups/orbit-pre-phase4.2.2-20261230-162824`), and fail-fast non-wildcard controlled read-only testing instructions are recorded in [Phase 4.2 Data Protection](PHASE-4.2-DATA-PROTECTION.md).
+
+## Phase 4.4.1 — Duplicate titles and ambiguous links
+
+In a temporary production build with synthetic data, all 31 Node tests and eight Chrome browser checks passed. Typecheck, lint, build and the indexing benchmark passed. At 10,000 notes the index took 219.83 ms, with median search at 3.61 ms and p95 at 4.92 ms.
+
+The read-only browser test opens one of two identically named notes by path, dismisses the WikiLink chooser with Escape, then opens the other match and verifies that the source Markdown is unchanged. Choosing a destination only navigates for this visit. The index keeps ambiguous links unresolved until the Markdown identifies a unique note. No personal notes or copies were used for this phase.

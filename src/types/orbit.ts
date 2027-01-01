@@ -111,7 +111,8 @@ export interface VaultNote {
 }
 
 export interface IndexedNote extends VaultNote {
-  search: { title: string; body: string; folder: string; aliases: string[] };
+  hasDuplicateTitle: boolean;
+  search: { title: string; path: string; body: string; folder: string; aliases: string[] };
   frontmatter: NoteFrontmatter;
   body: string;
   excerpt: string;
