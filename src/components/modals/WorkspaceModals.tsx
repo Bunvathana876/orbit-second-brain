@@ -12,25 +12,234 @@ import {
 import { useOrbit, useUnsavedWarning } from "@/context/OrbitContext";
 import { folderColor, TOP_FOLDERS } from "@/lib/markdown/parser";
 import { defaultRepository } from "@/lib/vault/http";
-import { TopFolder } from "@/types/orbit";
+
+function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
+  const {
+    index,
+    newNotePrefillTitle: prefillTitle,
+    newNotePrefillFolder: prefillFolder,
+    closeNewNoteModal,
+    createNewNote,
+  } = useOrbit();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [title, setTitle] = useState(prefillTitle);
+  const [folder, setFolder] = useState(prefillFolder);
+  const [tagsInput, setTagsInput] = useState("");
+  const [bodyInput, setBodyInput] = useState("");
+  const [failure, setFailure] = useState("");
+  const [working, setWorking] = useState(false);
+
+  const hasCapture =
+    title !== prefillTitle || !!tagsInput || !!bodyInput;
+  const canCancel = () =>
+    !working && (!hasCapture || window.confirm("Discard this new note?"));
+  useUnsavedWarning(hasCapture);
+
+  useEffect(() => {
+    const d = dialogRef.current;
+    if (!d) return;
+    if (!d.open) d.showModal();
+    return () => d.close();
+  }, []);
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || working) return;
+    setWorking(true);
+    setFailure("");
+    try {
+      await createNewNote({
+        title: title.trim(),
+        folder,
+        tags: tagsInput
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        body: bodyInput,
+      });
+    } catch (error) {
+      setFailure(
+        error instanceof Error ? error.message : "Vault operation failed."
+      );
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (canCancel()) closeNewNoteModal();
+      }}
+      aria-labelledby="orbit-new-note-title"
+      className="m-auto w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+    >
+      {failure && (
+        <p role="alert" className="text-sm text-orbit-resources">
+          {failure}
+        </p>
+      )}
+      <form
+        onSubmit={(e) => void handleCreateSubmit(e)}
+        className="p-5 space-y-4"
+      >
+        <fieldset disabled={working} className="min-w-0 space-y-4">
+          <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+            <h1
+              id="orbit-new-note-title"
+              className="flex items-center gap-2 text-[15.5px] font-medium text-orbit-ivory"
+            >
+              <FilePlus2
+                className="h-4 w-4 text-orbit-accent"
+                strokeWidth={1.6}
+              />
+              Create new note star
+            </h1>
+            <button
+              type="button"
+              disabled={working}
+              onClick={() => {
+                if (canCancel()) closeNewNoteModal();
+              }}
+              aria-label="Close new note dialog"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
+            >
+              <X className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+          </div>
+
+          <div>
+            <label
+              htmlFor="new-note-title-input"
+              className="mb-1 block text-[12px] text-orbit-secondary"
+            >
+              Note title (English or Khmer UTF-8)
+            </label>
+            <input
+              id="new-note-title-input"
+              type="text"
+              required
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Distributed Locking"
+              className="h-9 w-full rounded-lg bg-orbit-elevated px-3 text-[13.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="new-note-folder-select"
+                className="mb-1 block text-[12px] text-orbit-secondary"
+              >
+                Folder or new nested path
+              </label>
+              <div className="relative flex items-center">
+                <span
+                  className="pointer-events-none absolute left-3 h-2 w-2 rounded-full"
+                  style={{ backgroundColor: folderColor(folder) }}
+                />
+                <input
+                  list="folder-options"
+                  placeholder="Folder/Subfolder or /"
+                  required
+                  id="new-note-folder-select"
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  className="h-9 w-full rounded-lg bg-orbit-elevated pl-7 pr-3 text-[13px] text-orbit-ivory ring-1 ring-white/[0.09] focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+                />
+                <datalist id="folder-options">
+                  {[
+                    ...new Set([
+                      "/",
+                      ...Object.keys(index.folderCounts),
+                      ...createdFolders,
+                      ...TOP_FOLDERS,
+                    ]),
+                  ].map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-note-tags-input"
+                className="mb-1 block text-[12px] text-orbit-secondary"
+              >
+                Tags (comma separated)
+              </label>
+              <input
+                id="new-note-tags-input"
+                type="text"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="realtime, architecture"
+                className="h-9 w-full rounded-lg bg-orbit-elevated px-3 font-mono text-[12.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="new-note-body-textarea"
+              className="mb-1 block text-[12px] text-orbit-secondary"
+            >
+              Initial Markdown & [[WikiLinks]]
+            </label>
+            <textarea
+              id="new-note-body-textarea"
+              rows={5}
+              value={bodyInput}
+              onChange={(e) => setBodyInput(e.target.value)}
+              placeholder="Connect ideas immediately using [[NovaChat]] or [[PostgreSQL]]..."
+              className="w-full rounded-xl bg-orbit-elevated p-3 font-mono text-[12.5px] leading-relaxed text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={working}
+              onClick={() => {
+                if (canCancel()) closeNewNoteModal();
+              }}
+              className="h-8 rounded-lg px-3 text-[13px] text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={working}
+              className="h-8 rounded-lg bg-orbit-accent px-4 text-[13px] font-medium text-orbit-void hover:bg-orbit-ivory active:scale-95"
+            >
+              Create note
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </dialog>
+  );
+}
 
 export function WorkspaceModals() {
   const {
     storageLabel,
-    index,
     writable,
     datasetScale,
     showToast,
     newNoteOpen,
-    newNotePrefillTitle,
-    newNotePrefillFolder,
     settingsOpen,
     unsavedPrompt,
     busy,
     discardAndContinue,
     selectedNote,
-    closeNewNoteModal,
-    createNewNote,
     setSettingsOpen,
     resetDemoVault,
     simulateExternalEdit,
@@ -68,44 +277,6 @@ export function WorkspaceModals() {
     }
   }
 
-  // --- New Note Modal ---
-  const newNoteDialogRef = useRef<HTMLDialogElement>(null);
-  const [title, setTitle] = useState("");
-  const [folder, setFolder] = useState<TopFolder>("Projects");
-  const [tagsInput, setTagsInput] = useState("");
-  const [bodyInput, setBodyInput] = useState("");
-
-  const hasCapture =
-    newNoteOpen &&
-    (title !== newNotePrefillTitle || !!tagsInput || !!bodyInput);
-  const canCancel = () =>
-    !working && (!hasCapture || window.confirm("Discard this new note?"));
-  useUnsavedWarning(hasCapture);
-
-  useEffect(() => {
-    if (newNoteOpen) {
-      setTitle(newNotePrefillTitle);
-      setFolder(newNotePrefillFolder);
-      setTagsInput("");
-      setBodyInput("");
-      if (newNoteDialogRef.current && !newNoteDialogRef.current.open) {
-        newNoteDialogRef.current.showModal();
-      }
-    } else if (newNoteDialogRef.current?.open) {
-      newNoteDialogRef.current.close();
-    }
-  }, [newNoteOpen, newNotePrefillFolder, newNotePrefillTitle]);
-
-  useEffect(() => {
-    const d = newNoteDialogRef.current;
-    if (!d) return;
-    const onClose = () => {
-      if (!d.open) closeNewNoteModal();
-    };
-    d.addEventListener("close", onClose);
-    return () => d.removeEventListener("close", onClose);
-  }, [closeNewNoteModal]);
-
   // --- Settings Modal ---
   const settingsDialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -140,182 +311,10 @@ export function WorkspaceModals() {
     }
   }, [unsavedPrompt]);
 
-  const handleCreateSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    await run(async () => {
-      await createNewNote({
-        title: title.trim(),
-        folder,
-        tags: tagsInput
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
-        body: bodyInput,
-      });
-    });
-  };
-
   return (
     <>
-      {/* 1. CREATE NEW NOTE DIALOG */}
-      <dialog
-        ref={newNoteDialogRef}
-        onCancel={(e) => {
-          if (!canCancel()) e.preventDefault();
-        }}
-        aria-labelledby="orbit-new-note-title"
-        className="m-auto w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
-      >
-        {failure && (
-          <p role="alert" className="text-sm text-orbit-resources">
-            {failure}
-          </p>
-        )}
-        <form
-          onSubmit={(e) => void handleCreateSubmit(e)}
-          className="p-5 space-y-4"
-        >
-          <fieldset disabled={working} className="min-w-0 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
-              <h1
-                id="orbit-new-note-title"
-                className="flex items-center gap-2 text-[15.5px] font-medium text-orbit-ivory"
-              >
-                <FilePlus2
-                  className="h-4 w-4 text-orbit-accent"
-                  strokeWidth={1.6}
-                />
-                Create new note star
-              </h1>
-              <button
-                type="button"
-                disabled={working}
-                onClick={() => {
-                  if (canCancel()) closeNewNoteModal();
-                }}
-                aria-label="Close new note dialog"
-                className="flex h-7 w-7 items-center justify-center rounded-md text-orbit-muted hover:bg-orbit-hover hover:text-orbit-text"
-              >
-                <X className="h-4 w-4" strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div>
-              <label
-                htmlFor="new-note-title-input"
-                className="mb-1 block text-[12px] text-orbit-secondary"
-              >
-                Note title (English or Khmer UTF-8)
-              </label>
-              <input
-                id="new-note-title-input"
-                type="text"
-                required
-                autoFocus
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Distributed Locking"
-                className="h-9 w-full rounded-lg bg-orbit-elevated px-3 text-[13.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="new-note-folder-select"
-                  className="mb-1 block text-[12px] text-orbit-secondary"
-                >
-                  Folder or new nested path
-                </label>
-                <div className="relative flex items-center">
-                  <span
-                    className="pointer-events-none absolute left-3 h-2 w-2 rounded-full"
-                    style={{ backgroundColor: folderColor(folder) }}
-                  />
-                  <input
-                    list="folder-options"
-                    placeholder="Folder/Subfolder or /"
-                    required
-                    id="new-note-folder-select"
-                    value={folder}
-                    onChange={(e) => setFolder(e.target.value as TopFolder)}
-                    className="h-9 w-full rounded-lg bg-orbit-elevated pl-7 pr-3 text-[13px] text-orbit-ivory ring-1 ring-white/[0.09] focus:outline-none focus:ring-2 focus:ring-orbit-accent"
-                  />
-                  <datalist id="folder-options">
-                    {[
-                      ...new Set([
-                        "/",
-                        ...Object.keys(index.folderCounts),
-                        ...createdFolders,
-                        ...TOP_FOLDERS,
-                      ]),
-                    ].map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="new-note-tags-input"
-                  className="mb-1 block text-[12px] text-orbit-secondary"
-                >
-                  Tags (comma separated)
-                </label>
-                <input
-                  id="new-note-tags-input"
-                  type="text"
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="realtime, architecture"
-                  className="h-9 w-full rounded-lg bg-orbit-elevated px-3 font-mono text-[12.5px] text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="new-note-body-textarea"
-                className="mb-1 block text-[12px] text-orbit-secondary"
-              >
-                Initial Markdown & [[WikiLinks]]
-              </label>
-              <textarea
-                id="new-note-body-textarea"
-                rows={5}
-                value={bodyInput}
-                onChange={(e) => setBodyInput(e.target.value)}
-                placeholder="Connect ideas immediately using [[NovaChat]] or [[PostgreSQL]]..."
-                className="w-full rounded-xl bg-orbit-elevated p-3 font-mono text-[12.5px] leading-relaxed text-orbit-ivory ring-1 ring-white/[0.09] placeholder:text-orbit-muted focus:outline-none focus:ring-2 focus:ring-orbit-accent"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={working}
-                onClick={() => {
-                  if (canCancel()) closeNewNoteModal();
-                }}
-                className="h-8 rounded-lg px-3 text-[13px] text-orbit-secondary hover:bg-orbit-hover hover:text-orbit-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={working}
-                className="h-8 rounded-lg bg-orbit-accent px-4 text-[13px] font-medium text-orbit-void hover:bg-orbit-ivory active:scale-95"
-              >
-                Create note
-              </button>
-            </div>
-          </fieldset>
-        </form>
-      </dialog>
+      {/* 1. CREATE NEW NOTE DIALOG (mounted fresh on open so initial state commits before showModal) */}
+      {newNoteOpen && <NewNoteDialog createdFolders={createdFolders} />}
 
       {/* 2. VAULT SETTINGS & DEMO CONTROLS DIALOG */}
       <dialog

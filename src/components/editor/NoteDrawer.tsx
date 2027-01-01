@@ -500,6 +500,7 @@ export function NoteDrawer() {
               Markdown source editor for {selectedNote.title}
             </label>
             <textarea
+              key={selectedNote.id}
               ref={textareaRef}
               id="orbit-markdown-editor"
               value={draftContent}

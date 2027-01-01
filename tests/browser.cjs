@@ -426,6 +426,200 @@ async function test() {
       "PASS window.open session isolation, stale-draft conflict and refresh recovery"
     );
 
+    // Permanent Phase 4.5D.1 regression: New Note modal reset race & native undo/redo
+    const editorTab = await context.newPage();
+    await editorTab.goto(url);
+    await button(editorTab, "Local vault").waitFor();
+
+    // A. Rapid New Note open -> create -> immediately reopen with identical title -> cancel -> prefill
+    await button(editorTab, /New note/).click();
+    await editorTab.locator("#new-note-title-input").waitFor();
+    await editorTab.locator("#new-note-title-input").fill("RapidNote");
+    await editorTab.locator("#new-note-folder-select").fill("Projects/Rapid");
+    await editorTab.locator("#new-note-body-textarea").fill("First rapid note [[PrefillTarget]]");
+    await button(editorTab, "Create note").click();
+    const rapid1 = path.join(vault, "Projects/Rapid/RapidNote.md");
+    await until(() => fs.existsSync(rapid1));
+    await button(editorTab, "Close note panel").click();
+
+    // Reopen immediately with ZERO wait: must start empty, accept identical title, and create sibling
+    await button(editorTab, /New note/).click();
+    await editorTab.locator("#new-note-title-input").waitFor();
+    assert.equal(
+      await editorTab.locator("#new-note-title-input").inputValue(),
+      "",
+      "Reopened New Note modal must initialize empty before showing"
+    );
+    await editorTab.locator("#new-note-title-input").fill("RapidNote");
+    await editorTab.locator("#new-note-folder-select").fill("Projects/Rapid");
+    await editorTab.locator("#new-note-body-textarea").fill("Second rapid copy");
+    await button(editorTab, "Create note").click();
+    const rapid2 = path.join(vault, "Projects/Rapid/RapidNote 2.md");
+    await until(() => fs.existsSync(rapid2));
+    assert.ok(read(rapid1).includes("First rapid note"));
+    assert.ok(read(rapid2).includes("Second rapid copy"));
+    await button(editorTab, "Close note panel").click();
+
+    // Rapid cancel with unsaved text -> reopen -> immediate keyboard typing preserved
+    await button(editorTab, /New note/).click();
+    await editorTab.locator("#new-note-title-input").waitFor();
+    await editorTab.locator("#new-note-title-input").type("AbandonedDraft");
+    editorTab.once("dialog", (dialog) => dialog.dismiss());
+    await editorTab.keyboard.press("Escape");
+    assert.equal(await editorTab.locator("#new-note-title-input").inputValue(), "AbandonedDraft");
+    let cancelConfirmed = false;
+    editorTab.once("dialog", async (d) => {
+      cancelConfirmed = d.type() === "confirm";
+      await d.accept();
+    });
+    await button(editorTab, "Cancel").click();
+    assert.ok(cancelConfirmed, "Cancelling dirty New Note modal must prompt");
+    await editorTab.locator("#new-note-title-input").waitFor({ state: "hidden" });
+
+    await button(editorTab, /New note/).click();
+    await editorTab.locator("#new-note-title-input").waitFor();
+    assert.equal(await editorTab.locator("#new-note-title-input").inputValue(), "");
+    await editorTab.locator("#new-note-title-input").type("TypedImmediate");
+    await editorTab.locator("#new-note-folder-select").fill("Projects/Rapid");
+    await button(editorTab, "Create note").click();
+    const rapid3 = path.join(vault, "Projects/Rapid/TypedImmediate.md");
+    await until(() => fs.existsSync(rapid3));
+    await button(editorTab, "Close note panel").click();
+
+    // Prefilled title and folder from unresolved WikiLink
+    await open(editorTab, "RapidNote", "RapidNote");
+    await editorTab
+      .locator('aside[aria-label^="Note reader"]')
+      .getByRole("button", { name: "PrefillTarget", exact: true })
+      .first()
+      .click();
+    await editorTab.locator("#new-note-title-input").waitFor();
+    assert.equal(
+      await editorTab.locator("#new-note-title-input").inputValue(),
+      "PrefillTarget"
+    );
+    assert.equal(
+      await editorTab.locator("#new-note-folder-select").inputValue(),
+      "Projects/Rapid"
+    );
+    await button(editorTab, "Cancel").click();
+    await editorTab.locator("#new-note-title-input").waitFor({ state: "hidden" });
+
+    // B. Native undo & redo: before autosave, after autosave, during in-flight save, cross-note isolation
+    const undoA = path.join(vault, "Projects/UndoA.md");
+    const undoB = path.join(vault, "Projects/UndoB.md");
+    const undoBase = "# Undo Base\n";
+    fs.writeFileSync(undoA, undoBase);
+    fs.writeFileSync(undoB, undoBase);
+    await editorTab.reload();
+    await button(editorTab, "Local vault").waitFor();
+    await open(editorTab, "UndoA", "UndoA");
+    await tab(editorTab, "Edit");
+    const ed = editor(editorTab);
+
+    let saveReqCount = 0;
+    const countSaves = (req) => {
+      if (
+        req.url().includes("/api/vault") &&
+        req.method() === "POST" &&
+        (req.postData() || "").includes('"action":"save"')
+      ) {
+        saveReqCount++;
+      }
+    };
+    editorTab.on("request", countSaves);
+
+    // Undo before autosave + multiple consecutive undos & redos
+    await ed.click();
+    await editorTab.keyboard.press("Meta+ArrowDown");
+    await editorTab.keyboard.type("STEP1");
+    assert.equal(await ed.inputValue(), undoBase + "STEP1");
+    // Chrome may split one typed string across multiple undo entries.
+    async function editUntil(shortcut, expected) {
+      for (let i = 0; i < 15 && (await ed.inputValue()) !== expected; i++) {
+        await editorTab.keyboard.press(shortcut);
+      }
+      assert.equal(await ed.inputValue(), expected);
+    }
+    await editUntil("Meta+z", undoBase);
+    assert.equal(saveReqCount, 0, "Undoing before autosave must not trigger saves");
+    await editUntil("Shift+Meta+z", undoBase + "STEP1");
+
+    // Wait for autosave, then undo after autosave and verify disk reverts cleanly without duplicate saves
+    await until(() => read(undoA) === undoBase + "STEP1");
+    const savesAfterFirstAutosave = saveReqCount;
+    assert.equal(savesAfterFirstAutosave, 1);
+    await editUntil("Meta+z", undoBase);
+    await until(() => read(undoA) === undoBase);
+    await wait(300);
+    assert.equal(saveReqCount, savesAfterFirstAutosave + 1);
+
+    // Undo while a save request is in flight
+    const savesBeforeFlight = saveReqCount;
+    let holdSave = true;
+    let saveInFlight = false;
+    let releaseInFlight;
+    let inFlightDone;
+    const inFlightGate = new Promise((r) => (releaseInFlight = r));
+    const inFlightFinished = new Promise((r) => (inFlightDone = r));
+    const inFlightRoute = async (route) => {
+      if (
+        holdSave &&
+        route.request().method() === "POST" &&
+        (route.request().postData() || "").includes('"action":"save"')
+      ) {
+        holdSave = false;
+        saveInFlight = true;
+        await inFlightGate;
+        await route.continue().catch(() => {});
+        inFlightDone();
+        return;
+      }
+      await route.continue().catch(() => {});
+    };
+    await editorTab.route("**/api/vault", inFlightRoute);
+    await ed.click();
+    await editorTab.keyboard.press("Meta+ArrowDown");
+    await editorTab.keyboard.type("FLIGHT");
+    await editorTab.keyboard.press("Meta+s");
+    await until(() => saveInFlight);
+    await editUntil("Meta+z", undoBase);
+    releaseInFlight();
+    await inFlightFinished;
+    await editorTab.unroute("**/api/vault", inFlightRoute);
+    await until(() => saveReqCount === savesBeforeFlight + 2);
+    await until(() => read(undoA) === undoBase);
+    await editorTab
+      .locator('aside[aria-label^="Note reader"]')
+      .getByText(/^(Saving…|Unsaved)$/)
+      .waitFor({ state: "hidden" });
+    editorTab.off("request", countSaves);
+
+    // Cross-note undo/redo isolation when switching directly in Edit mode (textarea stays mounted unless keyed)
+    await ed.click();
+    await editorTab.keyboard.press("Meta+ArrowDown");
+    await editorTab.keyboard.type("X");
+    await editorTab.keyboard.press("Meta+z");
+    assert.equal(await ed.inputValue(), undoBase);
+    // Switch straight to Today (stays in Edit mode) and verify Redo cannot bleed "X" from UndoA
+    await button(editorTab, /Today/).click();
+    await until(async () => (await ed.inputValue()) === content);
+    await ed.click();
+    await editorTab.keyboard.press("Shift+Meta+z");
+    await editorTab.keyboard.press("Meta+z");
+    assert.equal(await ed.inputValue(), content, "Undo/redo history must never bleed across Edit-mode switches");
+    // Also open UndoB (identical baseline content to UndoA) and confirm clean undo/redo isolation
+    await open(editorTab, "UndoB", "UndoB");
+    await tab(editorTab, "Edit");
+    await ed.click();
+    await editorTab.keyboard.press("Shift+Meta+z");
+    await editorTab.keyboard.press("Meta+z");
+    assert.equal(await ed.inputValue(), undoBase, "Undo/redo history must never bleed across notes");
+    await editorTab.close();
+    console.log(
+      "PASS New Note modal immediate reopen/prefill and native undo/redo isolation"
+    );
+
     const linkSource = path.join(vault, "Projects/LinkReview.md");
     const originalLink = "[[Brief#Plan|Project plan]]";
     fs.writeFileSync(linkSource, originalLink);
