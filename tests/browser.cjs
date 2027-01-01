@@ -815,11 +815,14 @@ async function test() {
     const choose = button(restart, "Project plan · 2 matches");
     await choose.click();
     const dialog = restart.getByRole("dialog", { name: "Choose a linked note" });
-    await dialog.waitFor();
-    await restart.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden" });
-    assert.ok(await choose.evaluate(el => el === document.activeElement));
-    await restart.keyboard.press("Enter");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await dialog.waitFor();
+      await restart.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      assert.ok(await choose.evaluate(el => el === document.activeElement));
+      await restart.keyboard.press("Enter");
+      await restart.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    }
     await dialog.getByRole("button", { name: "Projects/West/Brief.md" }).click();
     await restart.getByText("West team", { exact: true }).first().waitFor();
     assert.equal(read(linkSource), originalLink);

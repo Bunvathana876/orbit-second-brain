@@ -219,7 +219,10 @@ export function NoteDrawer() {
         <dialog
           ref={(el) => { if (el && !el.open) el.showModal(); }}
           aria-label="Choose a linked note"
-          onClose={() => setChoices(null)}
+          onClose={event => {
+            // A queued native close can arrive after Enter has reopened the chooser.
+            if (!event.currentTarget.open) setChoices(null);
+          }}
           className="m-auto max-h-[70vh] w-[min(92vw,30rem)] rounded-2xl border border-orbit-border bg-orbit-panel p-5 text-orbit-text backdrop:bg-black/60"
         >
           <h2 className="font-medium">Choose a linked note</h2>
