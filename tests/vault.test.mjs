@@ -10,6 +10,7 @@ import {
 } from "../src/lib/vault/filesystem.ts";
 import {
   buildDailyNoteTemplate,
+  getLocalTodayDateString,
   DemoVaultRepository,
 } from "../src/lib/vault/repository.ts";
 import {
@@ -239,6 +240,23 @@ test("vault boundaries, read-only mode, links and settings validation", async (t
   assert.equal(fs.readFileSync(outside, "utf8"), "untouched");
   fs.linkSync(outside, path.join(config.vault, "hard.md"));
   await assert.rejects(repo.getNote("hard.md"));
+});
+
+test("daily settings respect midnight and preserve an existing nested journal", async t => {
+  const { repo, config } = setup(t);
+  const before = getLocalTodayDateString(new Date(2026, 11, 31, 23, 59));
+  const after = getLocalTodayDateString(new Date(2027, 0, 1));
+  assert.equal(before, "2026-12-31");
+  assert.equal(after, "2027-01-01");
+  await repo.savePreferences({ journalFolder: "Notes/Daily", dailyTemplate: "# {{date}}" });
+  const { journalFolder, dailyTemplate } = await new FilesystemRepository(config).getPreferences();
+  const daily = { folder: journalFolder, title: after, openExisting: true,
+    rawContent: buildDailyNoteTemplate(after, false, dailyTemplate) };
+  const { note } = await repo.saveNote(daily);
+  assert.equal(note.id, "Notes/Daily/2027-01-01.md");
+  assert.equal((await repo.saveNote({ ...daily, rawContent: "changed" })).note.rawContent, "# 2027-01-01");
+  assert.equal((await repo.listNotes()).length, 1);
+  await assert.rejects(repo.savePreferences({ journalFolder: "../outside" }));
 });
 
 test("daily note creation is idempotent, linked drafts keep their source intact", async (t) => {

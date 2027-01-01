@@ -174,6 +174,8 @@ export interface OrbitPreferences {
   listViewFallback: boolean;
   fullWidthReader: boolean;
   recentNotes: string[];
+  journalFolder: string;
+  dailyTemplate: string;
   savedSearch: { query: string; folder: string; tag: string | null } | null;
   neighborDepth: 1 | 2;
   dismissedHint: boolean;

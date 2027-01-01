@@ -276,6 +276,8 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
 export function WorkspaceModals() {
   const {
     storageLabel,
+    preferences,
+    updatePreferences,
     writable,
     datasetScale,
     showToast,
@@ -436,6 +438,34 @@ export function WorkspaceModals() {
             </div>
           </div>
 
+          {settingsOpen && (
+            <details className="rounded-xl bg-orbit-elevated p-3">
+              <summary className="cursor-pointer">Daily notes</summary>
+              <form className="mt-3 space-y-2" onSubmit={e => {
+                e.preventDefault();
+                const form = new FormData(e.currentTarget);
+                const journalFolder = String(form.get("folder"));
+                if (journalFolder !== "/" && journalFolder.split("/").some(part =>
+                  !part || part.startsWith(".") || part !== part.trim() || /[:\\]/.test(part) ||
+                  new TextEncoder().encode(part).length > 255)) {
+                  setFailure("Choose a visible folder path like Journal/Daily or / for the root.");
+                  return;
+                }
+                updatePreferences({ journalFolder, dailyTemplate: String(form.get("template")) });
+                setSettingsOpen(false);
+              }}>
+                <label className="block">Journal folder
+                  <input required name="folder" defaultValue={preferences.journalFolder} className="block w-full rounded bg-orbit-panel p-2"/>
+                </label>
+                <label className="block">Daily template
+                  <textarea name="template" rows={4} maxLength={16000} defaultValue={preferences.dailyTemplate}
+                    className="block w-full rounded bg-orbit-panel p-2 font-mono" />
+                </label>
+                <p>Use {"{{date}}"} for the local date. Leave blank for the default. Only new notes use this template.</p>
+                <button type="submit" className="text-orbit-accent">Save daily settings</button>
+              </form>
+            </details>
+          )}
           {failure && (
             <p role="alert" className="text-orbit-resources">
               {failure}

@@ -1607,8 +1607,10 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
 
   const openTodayNote = useCallback(async () => {
     const date = getLocalTodayDateString();
+    const { journalFolder, dailyTemplate } = preferences;
+    const todayPath = journalFolder === "/" ? `${date}.md` : `${journalFolder}/${date}.md`;
     if (
-      selectedNoteId === `Journal/${date}.md` &&
+      selectedNoteId === todayPath &&
       drawerOpen &&
       datasetScale === "demo"
     ) {
@@ -1622,15 +1624,15 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         const existing =
           disk && writable
             ? null
-            : await defaultRepository.getNote(`Journal/${date}.md`);
+            : await defaultRepository.getNote(todayPath);
         const note =
           existing ??
           (
             await defaultRepository.saveNote({
               title: date,
-              folder: "Journal",
+              folder: journalFolder,
               openExisting: true,
-              rawContent: buildDailyNoteTemplate(date, !disk || disk.demo),
+              rawContent: buildDailyNoteTemplate(date, !disk || disk.demo, dailyTemplate),
             })
           ).note;
         if (!note) throw new Error("Could not open daily note.");
@@ -1650,6 +1652,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       }
     });
   }, [
+    preferences,
     selectedNoteId,
     drawerOpen,
     datasetScale,

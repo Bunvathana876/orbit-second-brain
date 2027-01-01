@@ -33,6 +33,8 @@ export const DEFAULT_PREFERENCES: OrbitPreferences = {
   fullWidthReader: false,
   recentNotes: [],
   savedSearch: null,
+  journalFolder: "Journal",
+  dailyTemplate: "",
   neighborDepth: 1,
   dismissedHint: false,
 };
@@ -45,7 +47,8 @@ export function getLocalTodayDateString(now = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-export function buildDailyNoteTemplate(dateStr: string, demo = true): string {
+export function buildDailyNoteTemplate(dateStr: string, demo = true, template = ""): string {
+  if (template) return template.replaceAll("{{date}}", dateStr);
   return `---
 tags: [daily, journal${demo ? ", demo" : ""}]${demo ? "\ndemo: true" : ""}
 created: ${dateStr}
@@ -202,7 +205,7 @@ export class DemoVaultRepository implements VaultRepository {
     const subfolder = input.subfolder?.trim().replace(/^\/+|\/+$/g, "");
     const targetPath = subfolder
       ? `${folder}/${subfolder}/${safeTitle}.md`
-      : `${folder}/${safeTitle}.md`;
+      : folder === "/" ? `${safeTitle}.md` : `${folder}/${safeTitle}.md`;
 
     if (input.id) {
       const idx = notes.findIndex((n) => n.id === input.id);
