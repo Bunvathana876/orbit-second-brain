@@ -11,12 +11,14 @@ Use the **demo** or a disposable copy. Keep your personal vault disconnected dur
 
 ```sh
 npm ci
+unset ORBIT_VAULT_PATH ORBIT_ALLOW_WRITES
+export ORBIT_DATA_DIR="$(mktemp -d)/state" NEXT_PUBLIC_ORBIT_BROWSER_DEMO=0
 npm run build
 npm start
 ```
 
-5. Open [Orbit on this Mac](http://127.0.0.1:3000) in Chrome. Check **Disk demo** in the sidebar. The first run creates 22 sample notes in `~/.orbit-local/demo`. A later run keeps your edits. No cloud account or AI subscription is needed.
-6. Leave Terminal open. After saving, close the tab and press Control+C in Terminal to stop Orbit. Next time, go to the same folder and run `npm start`. Rebuild after changing the app.
+5. Open [Orbit on this Mac](http://127.0.0.1:3000) in Chrome. Check **Disk demo** in the sidebar. The first run creates 22 sample notes in `$ORBIT_DATA_DIR/demo`. The temporary directory can be cleared by macOS. No cloud account or AI subscription is needed.
+6. Leave Terminal open. After saving, close the tab and press Control+C in Terminal to stop Orbit. Restart in the same shell with `npm start` to reuse that demo. Rebuild after changing the app.
 
 ## 2. Try a note
 

@@ -1,13 +1,15 @@
-# Phase 3 QA · 30 December 2026
+# Orbit QA
 
 ## Environment and repeatable checks
 
-This review started from the existing uncommitted workspace. A separate pre-change copy passed its 11 tests and production build. All tests used synthetic data in new locations outside Git. No personal vault, provider key, cloud service, deployment or push was involved.
+The Phase 3 review on 30 December 2026 started from the existing uncommitted workspace. A separate pre-change copy passed its 11 tests and production build. All tests used synthetic data in new locations outside Git. No personal vault, provider key, cloud service, deployment or push was involved.
 
 Test machine and software are listed in [Performance](PERFORMANCE.md). Use Node 24, npm and installed Chrome. Stop any development server first. The browser test expects a production build with the standard filesystem adapter. It starts its own loopback server on 39119, explicitly supplies temporary vault and state directories, restarts read-only, and removes its own test data. Playwright can be installed in a disposable folder without changing the project.
 
 ```sh
 npm ci
+unset ORBIT_VAULT_PATH ORBIT_ALLOW_WRITES
+export ORBIT_DATA_DIR="$(mktemp -d)/state" NEXT_PUBLIC_ORBIT_BROWSER_DEMO=0
 npm test
 npm run typecheck
 npm run lint
@@ -17,6 +19,8 @@ tools="$(mktemp -d)"
 npm install --prefix "$tools" --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
 NODE_PATH="$tools/node_modules" node tests/browser.cjs
 ```
+
+## Historical Phase 3 results · 30 December 2026
 
 | Check | Result | Evidence |
 | --- | --- | --- |

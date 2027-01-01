@@ -1,4 +1,17 @@
-# Orbit engineering handoff · Codex to Claude Code
+# Orbit engineering handoff
+
+## Current setup · 1 January 2027
+
+GitHub main contains the application, lockfile, tests and documentation.
+Follow the [isolated disk demo](../README.md#run-the-demo) on Node 24 and the
+[Chrome checks](QA.md#environment-and-repeatable-checks). Use a fresh checkout
+without local environment files. Expect Disk demo, 22 notes and 38 links.
+Keep private vaults disconnected. Check the [task evidence](../UPDATE-LIST.md#finishing-one-task)
+for later changes, outstanding device checks and tested commits.
+
+## Historical Phase 2 handoff · Codex to Claude Code
+
+The workspace status, timings and instructions below describe the 2026 handoff.
 
 **Phase 2 · 2026-12-29** — Ready for independent testing with disposable data. Keep personal vaults disconnected pending that review.
 

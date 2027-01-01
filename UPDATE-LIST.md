@@ -1,6 +1,6 @@
 # Orbit update list
 
-**Start with 01.** Prove you can restore a backup. Then browse a separate copy in read-only mode and prove its contents stayed identical. The first product improvement I recommend is **05, a report that explains missing notes**. A skipped note can look like a broken link or a missing star.
+Use the [verification table](#finishing-one-task) for tested builds and open checks. Start with a fresh [disk demo](README.md#run-the-demo) for development. Repeat 01–03 before testing any new private copy.
 
 [Next steps](#next-steps) · [Reliability](#reliability) · [Daily use](#daily-use) · [Maps and accessibility](#maps-and-accessibility) · [Performance](#performance-and-maintenance) · [Ideas](#ideas-to-try-later) · [Verification](#finishing-one-task)
 
@@ -8,7 +8,7 @@
 
 | Evidence | What it establishes |
 | --- | --- |
-| [Latest QA](docs/QA.md#follow-up-verification) through `caa9b33` | 31 Node tests and nine Chrome checks passed on synthetic data. Typecheck, lint, production build and benchmark passed. |
+| [Earlier QA](docs/QA.md#follow-up-verification) through `caa9b33` | 31 Node tests and nine Chrome checks passed on synthetic data. Typecheck, lint, production build and benchmark passed. |
 | [Data protection](docs/PHASE-4.2-DATA-PROTECTION.md) | Each window has its own draft checkpoints. Stale edits can be saved as copies. A crash before a checkpoint can still lose text. |
 | [Duplicate titles and editing](docs/QA.md#phase-441--duplicate-titles-and-ambiguous-links) | Search distinguishes same-named files. Ambiguous links offer a choice. New Note opens with fresh state and undo history stays with its note. |
 | [Known limits](docs/KNOWN-LIMITATIONS.md) | Another editor can hold changes Orbit cannot see. Use one editor per note. Keep the original vault disconnected. |
@@ -67,7 +67,7 @@ Keep the approved map design. Improve navigation and legibility before adding ef
 
 - [x] **24 · Measure real interaction delays.** Repeat [the benchmark](docs/PERFORMANCE.md) with 100, 1,000, 5,000 and 10,000 notes. Add uneven folders, long notes and dense links. Measure time to usable search, map switch stalls and memory after repeated switches on the same machine.
 - [x] **25 · Optimize the measured bottleneck.** If polling dominates, measure changed bytes and scan time. If Graph blocks input, measure layout time separately. Change one cause, rerun 24 and keep the change only if the same workload improves without stale results or broken navigation.
-- [ ] **26 · Make a clean checkout repeatable.** Run the documented setup with Node 24 in an isolated workspace. Verify the demo starts with 22 notes and the browser suite runs without a personal configuration. Reconcile stale setup and handoff instructions without rewriting historical results.
+- [x] **26 · Make a clean checkout repeatable.** Run the documented setup with Node 24 in an isolated workspace. Verify the demo starts with 22 notes and the browser suite runs without a personal configuration. Reconcile stale setup and handoff instructions without rewriting historical results.
 - [ ] **27 · Replace deprecated lint tooling.** Preserve the existing checks when moving away from `next lint`. Run the old and new commands on the same source and a temporary intentional violation. Confirm both catch it before removing the old command.
 - [ ] **28 · Run a longer local trial.** On synthetic data, alternate editing, searching, switching maps, sleep/wake and restarting for several sessions. Record missing drafts, slow actions and memory growth. Reproduce each failure independently before changing the app.
 
@@ -121,4 +121,5 @@ Keep cloud sync, automatic AI uploads, unattended edits, bulk rewrites and autom
 | 22 | 2027-01-01 · `a868649` | 40 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | 64 neighbors, Khmer title and duplicate names. Back restored the selected projection and depth. Exact pose and filters covered in Node. |
 | 23 | 2027-01-01 · `9b17d50` | 41 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Two repeated links retained two source lines on one edge. Chrome opened the source through the Graph inspector. |
 | 24 | 2027-01-01 · `056c510` | 41 Node, 9 Chrome, types, lint, build, benchmark | Single machine, synthetic data | Four sizes from 100 to 10000 with ten links per note. At 10000, first result 1064 ms, first Graph 241 ms, heap 89.5 to 92.7 MiB. See PERFORMANCE. |
-| 25 | 2027-01-01 · 25 | 42 Node, 9 Chrome, types, lint, build, benchmark | Sparse single run slower, see PERFORMANCE | Same 100k links, first Graph 241 to 223 ms, isolated layout 89 to 79 ms. Paired outputs identical. Chrome navigation and changed poll passed. |
+| 25 | 2027-01-01 · `cd955e2` | 42 Node, 9 Chrome, types, lint, build, benchmark | Sparse single run slower, see PERFORMANCE | Same 100k links, first Graph 241 to 223 ms, isolated layout 89 to 79 ms. Paired outputs identical. Chrome navigation and changed poll passed. |
+| 26 | 2027-01-01 · 26 | 42 Node, 9 Chrome, types, lint, build, benchmark | Synthetic only | Fresh GitHub clone of cd955e2 on Node 24.19.0 and npm 11.17.0. Disk demo showed 22 notes and 38 links. Chrome ran with external Playwright 1.66.1 and left checkout clean. |

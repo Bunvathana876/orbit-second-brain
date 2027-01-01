@@ -7,7 +7,7 @@ Orbit turns a folder of Markdown files into a 3D map you can explore and edit on
 ![Black Hole view with six demo folders arranged around a glowing accretion disc](docs/visual-review/verified/after-01-black-hole-1440x900.png)
 
 > [!IMPORTANT]
-> **Phase 4.2.2 is ready for controlled read-only testing on a separate, backed-up vault copy.** Keep the original disconnected. Use the synthetic demo for editing and recovery practice. See [backup and recovery](docs/BACKUP-RECOVERY.md).
+> **Use a verified, separate copy for read-only vault tests.** Keep the original disconnected. Use the synthetic demo for editing and recovery practice. See [backup and recovery](docs/BACKUP-RECOVERY.md).
 
 ## Run the demo
 
@@ -19,7 +19,8 @@ cd orbit-second-brain
 npm ci
 unset ORBIT_VAULT_PATH ORBIT_ALLOW_WRITES
 export ORBIT_DATA_DIR="$(mktemp -d)/state" NEXT_PUBLIC_ORBIT_BROWSER_DEMO=0
-npm run dev
+npm run build
+npm start
 ```
 
 Open [127.0.0.1:3000](http://127.0.0.1:3000) or the loopback address printed by Next.js. Confirm **Disk demo** and **22 notes**. The sample includes English and Khmer notes connected by 38 links. Stop the server with Ctrl+C.
@@ -98,7 +99,7 @@ npm run benchmark
 npm run build
 ```
 
-Run `npm start` to serve the production build on loopback. For the nine browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
+For development, run `npm run dev` in the isolated demo environment. Stop it before building. Run `npm start` to serve the production build on loopback. For the nine browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
 
 ```sh
 tools="$(mktemp -d)"
