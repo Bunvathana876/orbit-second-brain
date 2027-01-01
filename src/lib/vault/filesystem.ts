@@ -209,6 +209,12 @@ function validatePreferences(patch: Partial<OrbitPreferences>) {
   for (const [key, value] of Object.entries(patch)) {
     check(Object.hasOwn(DEFAULT_PREFERENCES, key));
     if (options[key]) check(options[key].includes(value));
+    else if (key === "savedSearch") {
+      const search = patch.savedSearch;
+      check(search === null || (search && Object.keys(search).length === 3 &&
+        typeof search.query === "string" && typeof search.folder === "string" &&
+        (search.tag === null || typeof search.tag === "string")));
+    }
     else if (key === "hiddenFolders" || key === "recentNotes") {
       check(
         Array.isArray(value) && value.every((item) => typeof item === "string")

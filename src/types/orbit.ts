@@ -174,6 +174,7 @@ export interface OrbitPreferences {
   listViewFallback: boolean;
   fullWidthReader: boolean;
   recentNotes: string[];
+  savedSearch: { query: string; folder: string; tag: string | null } | null;
   neighborDepth: 1 | 2;
   dismissedHint: boolean;
 }

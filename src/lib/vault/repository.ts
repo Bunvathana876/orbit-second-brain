@@ -32,6 +32,7 @@ export const DEFAULT_PREFERENCES: OrbitPreferences = {
   listViewFallback: false,
   fullWidthReader: false,
   recentNotes: [],
+  savedSearch: null,
   neighborDepth: 1,
   dismissedHint: false,
 };

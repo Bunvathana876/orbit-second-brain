@@ -403,6 +403,24 @@ test("replacing a vault at the same path invalidates the old client and server",
   assert.equal((await restored.getPreferences()).mapMode, "graph");
 });
 
+test("saved searches persist filters and rerun on current notes", async t => {
+  const { repo, config } = setup(t);
+  const savedSearch = { query: "idea", folder: "Work", tag: "plan" };
+  await repo.savePreferences({ savedSearch });
+  const restarted = new FilesystemRepository(config);
+  const { query, folder, tag } = (await restarted.getPreferences()).savedSearch;
+  const run = async () => searchNotes(buildVaultIndex(await repo.listNotes()).notes, query, folder, tag);
+  assert.equal((await run()).length, 0);
+  const { note } = await repo.saveNote({ folder, title: "Idea", rawContent: "#plan" });
+  await repo.saveNote({ folder, title: "Idea", rawContent: "#other" });
+  assert.equal((await run()).length, 1);
+  fs.unlinkSync(path.join(config.vault, note.id));
+  assert.equal((await run()).length, 0);
+  await assert.rejects(repo.savePreferences({ savedSearch: { ...savedSearch, folder: [] } }));
+  await repo.savePreferences({ savedSearch: null });
+  assert.equal((await restarted.getPreferences()).savedSearch, null);
+});
+
 test("storage totals count checkpoints once and leave recovery files intact", async t => {
   const { repo, config, dir } = setup(t);
   assert.deepEqual(repo.storageUsage(), { revisions: 0, drafts: 0, bytes: 0 });

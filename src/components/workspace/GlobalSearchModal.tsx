@@ -10,6 +10,8 @@ export function GlobalSearchModal() {
   const {
     index,
     favorites,
+    preferences: { savedSearch },
+    updatePreferences,
     searchOpen,
     setSearchOpen,
     openNoteInDrawer,
@@ -157,10 +159,28 @@ export function GlobalSearchModal() {
         </button>
       </div>
 
-      <button type="button" aria-expanded={review} onClick={() => setReview(!review)}
-        className="px-4 py-2 text-xs text-orbit-accent">
-        {review ? "Back to search" : "Review broken links"}
-      </button>
+      <div className="flex flex-wrap gap-3 px-4 py-2 text-xs text-orbit-accent">
+        <button type="button" aria-expanded={review} onClick={() => setReview(!review)}>
+          {review ? "Back to search" : "Review broken links"}
+        </button>
+        {!review && (
+          <button type="button" onClick={() => updatePreferences({ savedSearch: { query, folder, tag: selectedTag } })}>
+            {savedSearch ? "Replace saved search" : "Save search"}
+          </button>
+        )}
+        {savedSearch && (
+          <>
+            <button type="button" onClick={() => {
+              setQuery(savedSearch.query);
+              setFolder(savedSearch.folder);
+              setSelectedTag(savedSearch.tag);
+              setReview(false);
+              inputRef.current?.focus();
+            }}>Run saved search</button>
+            <button type="button" onClick={() => updatePreferences({ savedSearch: null })}>Forget search</button>
+          </>
+        )}
+      </div>
       {review && searchOpen ? (
         <div className="max-h-[50dvh] space-y-3 overflow-auto px-4 pb-4 text-sm">
           <p className="text-xs text-orbit-secondary">Review the suggested Markdown, then open the source line to edit manually.</p>
@@ -200,6 +220,7 @@ export function GlobalSearchModal() {
         <select aria-label="Filter folder" value={folder} onChange={e => setFolder(e.target.value)}
           className="max-w-32 rounded bg-orbit-panel text-xs text-orbit-secondary">
           <option value="">All folders</option>
+          {folder && !Object.hasOwn(index.folderCounts, folder) && <option value={folder}>{folder} (missing)</option>}
           {Object.keys(index.folderCounts).map(f => <option key={f}>{f}</option>)}
         </select>
         <button
@@ -213,6 +234,11 @@ export function GlobalSearchModal() {
         >
           All tags
         </button>
+        {selectedTag && !index.allTags.some(t => t.tag === selectedTag) && (
+          <button type="button" className="shrink-0 text-xs text-orbit-accent" onClick={() => setSelectedTag(null)}>
+            #{selectedTag} (missing) ×
+          </button>
+        )}
         {(searchOpen ? index.allTags : []).map(({ tag, count }) => (
             <button
               key={tag}
