@@ -148,7 +148,7 @@ Compare prompt processing (`prompt eval time`), generation (`eval time` tok/s), 
 
 ## 8. Recommended Settings for Daily Use Alongside Local AI
 
-- **Running Ollama / LM Studio / llama.cpp / MLX concurrently:** Select **Local AI** in **View & graphics** (`0` continuous idle FPS, `0` docked-editor background draws, `45s` idle poll backoff with instant sync on window focus).
+- **Running Ollama / LM Studio / llama.cpp / MLX concurrently:** Select **Local AI** in **View & graphics** (`0` continuous idle FPS, `0` docked-editor background draws, `45s` idle poll backoff with instant active resumption via `AdaptiveVaultPoller`). Pairing **Local AI** with the optional **ASCII** visual style additionally unmounts the WebGL2 context completely (`7.66–8.67 MiB` JS heap, `0` idle draws, `0.04–0.55 ms/s` main-thread work; see [ASCII Mode](ASCII-MODE.md)).
 - **Maximum unified memory headroom (large 14B–32B local models):** Switch to **List view** — releases the WebGL2 context and GPU framebuffer (`0×0`) completely while keeping search, WikiLinks, backlinks, and Markdown editing instant.
 - **Everyday exploration without local LLMs:** Keep **Balanced** (default) or **Eco** on battery.
 - **Always run production mode:** `NEXT_PUBLIC_ORBIT_BROWSER_DEMO=0 NEXT_TELEMETRY_DISABLED=1 npm run build && npm start`.

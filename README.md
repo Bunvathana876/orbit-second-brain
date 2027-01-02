@@ -107,9 +107,9 @@ npm install --prefix "$tools" --no-save --ignore-scripts --no-audit --no-fund pl
 NODE_PATH="$tools/node_modules" node tests/browser.cjs
 ```
 
-Open **View** to choose **Local AI** (zero continuous idle rendering and minimal background polling when running local LLMs alongside Orbit), **Eco**, **Balanced** (default), **Perf**, or **Auto**. Switching to **List view** unmounts the WebGL canvas completely to free unified GPU memory.
+Open **View** to choose between **Cinematic 3D** (default) and **ASCII** (Canvas 2D Event Horizon Black Hole, Spiral Bloom Galaxy, and orbital Knowledge Graph with zero WebGL context overhead), plus **Local AI** (zero continuous idle rendering and minimal background polling when running local LLMs alongside Orbit), **Eco**, **Balanced** (default), **Perf**, or **Auto**. Switching to **ASCII** or **List view** unmounts the WebGL canvas completely to free unified GPU memory.
 
-[Architecture](docs/ARCHITECTURE.md) · [Storage and editor QA](docs/QA.md) · [Local AI & Apple Silicon performance](docs/LOCAL-AI-PERFORMANCE.md) · [Benchmark data](docs/visual-review/verified/phase35-metrics.json)
+[Architecture](docs/ARCHITECTURE.md) · [ASCII Mode](docs/ASCII-MODE.md) · [Storage and editor QA](docs/QA.md) · [Local AI & Apple Silicon performance](docs/LOCAL-AI-PERFORMANCE.md) · [Benchmark data](docs/visual-review/verified/phase35-metrics.json)
 
 ## Current limits
 
