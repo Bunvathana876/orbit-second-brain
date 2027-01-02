@@ -420,20 +420,21 @@ export const AsciiUniverseCanvas = React.memo(function AsciiUniverseCanvas({
         b: cy + centerExclusion * 0.85,
       });
 
-      // Position Orbit's REAL folder constellations cleanly on the left & right flanks
-      // (matching V2's iconic framing and keeping top/bottom gravitational arches unobstructed)
+      // Position Orbit's REAL folder constellations cleanly in dark space flanks
+      // (avoiding the tilted Black Hole equatorial disc and narrow mobile center band)
       const anchors = inp.currentLayout.clusterAnchors.filter((a) => a.count > 0);
       const count = anchors.length;
       const half = Math.ceil(count / 2);
       const usableW = maxX - minX;
       const usableH = maxY - minY;
+      const isNarrow = w < 640;
       const leftX = Math.max(
         minX + 34,
-        cx - Math.min(usableW * 0.39, baseR * (mapMode === "galaxy" ? 1.32 : 2.15))
+        cx - Math.min(usableW * (isNarrow ? 0.34 : 0.41), baseR * (mapMode === "galaxy" ? 1.32 : 2.35))
       );
       const rightX = Math.min(
         maxX - 34,
-        cx + Math.min(usableW * 0.39, baseR * (mapMode === "galaxy" ? 1.32 : 2.15))
+        cx + Math.min(usableW * (isNarrow ? 0.34 : 0.41), baseR * (mapMode === "galaxy" ? 1.32 : 2.35))
       );
 
       for (let i = 0; i < count; i++) {
@@ -441,13 +442,21 @@ export const AsciiUniverseCanvas = React.memo(function AsciiUniverseCanvas({
         const onRight = i >= half;
         const sideIdx = onRight ? i - half : i;
         const sideTotal = onRight ? count - half : half;
-        const t = sideTotal <= 1 ? 0.5 : sideIdx / (sideTotal - 1);
-        // Subtle organic horizontal stagger matching V2's diagonal poise
-        const staggerX = (sideIdx % 2 === 0 ? -1 : 1) * Math.min(22, usableW * 0.025);
+        let tY: number;
+        if (sideTotal === 3 && (mapMode === "black-hole" || isNarrow)) {
+          // Keep middle pins cleanly above/below the tilted equatorial disc & mobile center
+          tY = onRight
+            ? [0.14, 0.72, 0.89][sideIdx]
+            : [0.12, 0.30, 0.86][sideIdx];
+        } else {
+          const t = sideTotal <= 1 ? 0.5 : sideIdx / (sideTotal - 1);
+          tY = 0.18 + t * 0.66;
+        }
+        const staggerX = (sideIdx % 2 === 0 ? -1 : 1) * Math.min(20, usableW * 0.025);
         let px = (onRight ? rightX : leftX) + staggerX + cam.tilt * 28;
-        let py = minY + usableH * (0.2 + t * 0.62) + (onRight ? -12 : 12);
+        let py = minY + usableH * tY;
         px = Math.max(minX + 34, Math.min(maxX - 34, px));
-        py = Math.max(minY + 34, Math.min(maxY - 28, py));
+        py = Math.max(minY + 34, Math.min(maxY - 26, py));
 
         const alignRight = onRight;
         const labelW = Math.min(138, Math.max(58, cluster.folder.length * 7 + 34));
