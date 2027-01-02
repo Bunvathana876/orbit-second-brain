@@ -202,6 +202,8 @@ function validatePreferences(patch: Partial<OrbitPreferences>) {
   check(patch && typeof patch === "object" && !Array.isArray(patch));
   const options: Record<string, unknown[]> = {
     mapMode: ["black-hole", "galaxy", "graph"],
+    visualStyle: ["cinematic", "ascii"],
+    asciiDensity: ["low", "medium", "high"],
     galaxyPreset: ["galaxy", "spiral", "orbits", "deep-field", "minimal"],
     labelDensity: ["minimal", "smart", "all"],
     neighborDepth: [1, 2],

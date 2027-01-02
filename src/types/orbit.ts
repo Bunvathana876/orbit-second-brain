@@ -2,6 +2,10 @@ export type TopFolder = string;
 
 export type MapMode = "black-hole" | "galaxy" | "graph";
 
+export type VisualStyle = "cinematic" | "ascii";
+
+export type AsciiDensity = "low" | "medium" | "high";
+
 export type GalaxyPreset =
   | "galaxy"
   | "spiral"
@@ -179,6 +183,8 @@ export interface VaultIndex {
 
 export interface OrbitPreferences {
   mapMode: MapMode;
+  visualStyle: VisualStyle;
+  asciiDensity: AsciiDensity;
   galaxyPreset: GalaxyPreset;
   sidebarCollapsed: boolean;
   focusMode: boolean;

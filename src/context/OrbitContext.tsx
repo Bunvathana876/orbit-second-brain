@@ -33,6 +33,7 @@ import { updateVaultIndex } from "@/lib/markdown/parser";
 import { popViewHistory, pushViewHistory } from "@/lib/spatial/layouts";
 import {
   migratePerformancePreferences,
+  migrateVisualStylePreferences,
   normalizePerformancePatch,
   perfTelemetryStore,
 } from "@/lib/spatial/performance";
@@ -682,13 +683,17 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       setWebgl(webglSupported);
       const narrow = window.innerWidth < 900;
       const migratedPerf = migratePerformancePreferences(loadedPrefs);
+      const migratedVisual = migrateVisualStylePreferences(loadedPrefs);
       setPreferences({
         ...DEFAULT_PREFERENCES,
         ...loadedPrefs,
         ...migratedPerf,
+        ...migratedVisual,
         sidebarCollapsed: narrow || !!loadedPrefs.sidebarCollapsed,
         listViewFallback:
-          narrow || !webglSupported || !!loadedPrefs.listViewFallback,
+          narrow ||
+          (!webglSupported && migratedVisual.visualStyle !== "ascii") ||
+          !!loadedPrefs.listViewFallback,
       });
       setReady(true);
     })().catch((error) => {

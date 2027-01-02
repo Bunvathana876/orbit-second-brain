@@ -27,8 +27,10 @@ import {
   pushViewHistory,
 } from "../src/lib/spatial/layouts.ts";
 import {
+  ASCII_QUALITY_PRESETS,
   AutoTierController,
   migratePerformancePreferences,
+  migrateVisualStylePreferences,
   normalizePerformancePatch,
   QUALITY_PRESETS,
   resolveDprForMode,
@@ -1514,6 +1516,33 @@ test("performance profiles: lowPowerMode migration, AutoTierController hysteresi
   assert.equal(prefs.showPerfMonitor, true);
   await assert.rejects(() =>
     repo.savePreferences({ performanceProfile: "turbo" })
+  );
+
+  // 5. Visual style & ASCII density defaults, migration, presets, and persistence
+  assert.deepEqual(migrateVisualStylePreferences({}), {
+    visualStyle: "cinematic",
+    asciiDensity: "medium",
+  });
+  assert.deepEqual(
+    migrateVisualStylePreferences({ visualStyle: "ascii", asciiDensity: "high" }),
+    { visualStyle: "ascii", asciiDensity: "high" }
+  );
+  assert.equal(ASCII_QUALITY_PRESETS["local-ai"].ambientFps, 0);
+  assert.equal(ASCII_QUALITY_PRESETS["local-ai"].ambientAnimation, false);
+  assert.ok(ASCII_QUALITY_PRESETS["local-ai"].interactionFps >= 20);
+  assert.ok(ASCII_QUALITY_PRESETS.balanced.ambientFps > 0);
+  assert.ok(ASCII_QUALITY_PRESETS.performance.ambientFps > ASCII_QUALITY_PRESETS.balanced.ambientFps);
+
+  await repo.savePreferences({ visualStyle: "ascii", asciiDensity: "high" });
+  const reloadedAscii = new FilesystemRepository(config);
+  const asciiPrefs = await reloadedAscii.getPreferences();
+  assert.equal(asciiPrefs.visualStyle, "ascii");
+  assert.equal(asciiPrefs.asciiDensity, "high");
+  await assert.rejects(() =>
+    repo.savePreferences({ visualStyle: "retro" })
+  );
+  await assert.rejects(() =>
+    repo.savePreferences({ asciiDensity: "ultra" })
   );
 });
 

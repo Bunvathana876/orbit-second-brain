@@ -16,6 +16,8 @@ const PREFS_STORAGE_KEY = "orbit.phase1.demo.preferences.v1";
 
 export const DEFAULT_PREFERENCES: OrbitPreferences = {
   mapMode: "black-hole",
+  visualStyle: "cinematic",
+  asciiDensity: "medium",
   galaxyPreset: "galaxy",
   sidebarCollapsed: false,
   focusMode: false,

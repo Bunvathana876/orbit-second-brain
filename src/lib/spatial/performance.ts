@@ -1,9 +1,11 @@
 import type {
+  AsciiDensity,
   EffectiveQualityTier,
   MapMode,
   OrbitPreferences,
   PerformanceProfile,
   RenderActivityState,
+  VisualStyle,
 } from "@/types/orbit";
 
 export interface QualityPresetConfig {
@@ -94,6 +96,77 @@ export const QUALITY_PRESETS: Record<EffectiveQualityTier, QualityPresetConfig> 
     allowAutoOrbit: true,
   },
 };
+
+export interface AsciiQualityPreset {
+  tier: EffectiveQualityTier;
+  interactionFps: number;
+  ambientFps: number;
+  densityScale: number;
+  bloomScale: number;
+  bloomBlurPx: number;
+  dprCap: number;
+  ambientAnimation: boolean;
+}
+
+export const ASCII_QUALITY_PRESETS: Record<
+  EffectiveQualityTier,
+  AsciiQualityPreset
+> = {
+  "local-ai": {
+    tier: "local-ai",
+    interactionFps: 24,
+    ambientFps: 0,
+    densityScale: 0.86,
+    bloomScale: 1 / 8,
+    bloomBlurPx: 0,
+    dprCap: 1.0,
+    ambientAnimation: false,
+  },
+  eco: {
+    tier: "eco",
+    interactionFps: 28,
+    ambientFps: 5,
+    densityScale: 0.78,
+    bloomScale: 1 / 8,
+    bloomBlurPx: 0,
+    dprCap: 1.0,
+    ambientAnimation: true,
+  },
+  balanced: {
+    tier: "balanced",
+    interactionFps: 45,
+    ambientFps: 10,
+    densityScale: 0.92,
+    bloomScale: 1 / 6,
+    bloomBlurPx: 6,
+    dprCap: 1.5,
+    ambientAnimation: true,
+  },
+  performance: {
+    tier: "performance",
+    interactionFps: 60,
+    ambientFps: 18,
+    densityScale: 1.0,
+    bloomScale: 1 / 6,
+    bloomBlurPx: 7,
+    dprCap: 2.0,
+    ambientAnimation: true,
+  },
+};
+
+export function migrateVisualStylePreferences(
+  loaded: Partial<OrbitPreferences>
+): { visualStyle: VisualStyle; asciiDensity: AsciiDensity } {
+  const visualStyle: VisualStyle =
+    loaded.visualStyle === "ascii" ? "ascii" : "cinematic";
+  const asciiDensity: AsciiDensity =
+    loaded.asciiDensity === "low" ||
+    loaded.asciiDensity === "medium" ||
+    loaded.asciiDensity === "high"
+      ? loaded.asciiDensity
+      : "medium";
+  return { visualStyle, asciiDensity };
+}
 
 export function resolveDprForMode(
   config: QualityPresetConfig,
@@ -246,6 +319,8 @@ export interface PerfTelemetrySnapshot {
   geometries: number;
   textures: number;
   jsHeapMiB: number | null;
+  rendererKind?: "webgl" | "ascii";
+  asciiCells?: number;
 }
 
 const INITIAL_TELEMETRY: PerfTelemetrySnapshot = {
