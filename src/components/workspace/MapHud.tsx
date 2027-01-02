@@ -216,6 +216,21 @@ export function MapHud() {
         <div
           role="tablist"
           aria-label="Spatial visualization mode"
+          onKeyDown={(e) => {
+            const idx = MODE_OPTIONS.findIndex((o) => o.id === preferences.mapMode);
+            let nextIdx: number | null = null;
+            if (e.key === "ArrowRight") nextIdx = (idx + 1) % MODE_OPTIONS.length;
+            else if (e.key === "ArrowLeft")
+              nextIdx = (idx - 1 + MODE_OPTIONS.length) % MODE_OPTIONS.length;
+            else if (e.key === "Home") nextIdx = 0;
+            else if (e.key === "End") nextIdx = MODE_OPTIONS.length - 1;
+            if (nextIdx !== null) {
+              e.preventDefault();
+              setMapMode(MODE_OPTIONS[nextIdx].id);
+              const tabs = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+              tabs[nextIdx]?.focus();
+            }
+          }}
           className="pointer-events-auto flex items-center gap-0.5 rounded-xl border border-orbit-border bg-orbit-panel/90 p-1 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
         >
           {MODE_OPTIONS.map((opt) => {

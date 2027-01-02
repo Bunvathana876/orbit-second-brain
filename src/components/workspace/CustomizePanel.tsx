@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Camera, Cpu, EyeOff, RotateCcw, X } from "lucide-react";
 import { FrameRate, useOrbit } from "@/context/OrbitContext";
 import { folderColor } from "@/lib/markdown/parser";
@@ -89,6 +89,32 @@ export function CustomizePanel() {
     setDatasetScale,
   } = useOrbit();
 
+  const panelRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const radioRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (customizeOpen) {
+      openerRef.current = document.activeElement as HTMLElement | null;
+      const frame = requestAnimationFrame(() => {
+        if (!panelRef.current?.contains(document.activeElement)) {
+          panelRef.current
+            ?.querySelector<HTMLButtonElement>('button[aria-label="Close view settings"]')
+            ?.focus();
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    } else if (openerRef.current) {
+      const target = openerRef.current;
+      openerRef.current = null;
+      if (target.isConnected) {
+        target.focus();
+      } else {
+        document.querySelector<HTMLButtonElement>('button[aria-label="View"]')?.focus();
+      }
+    }
+  }, [customizeOpen]);
+
   if (!customizeOpen) return null;
 
   const toggleFolderVisibility = (folder: TopFolder) => {
@@ -101,6 +127,7 @@ export function CustomizePanel() {
 
   return (
     <aside
+      ref={panelRef}
       aria-label="View and appearance settings"
       className="pointer-events-auto absolute right-3.5 top-[62px] z-30 flex max-h-[calc(100vh-5.5rem)] w-[312px] max-w-[calc(100vw-1.75rem)] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 backdrop-blur-md shadow-[0_20px_52px_rgba(0,0,0,0.72)]"
     >
@@ -217,17 +244,41 @@ export function CustomizePanel() {
               aria-label="Performance profile"
               className="grid grid-cols-4 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1"
             >
-              {PERFORMANCE_PROFILES.map((prof) => {
+              {PERFORMANCE_PROFILES.map((prof, idx) => {
                 const active = preferences.performanceProfile === prof.id;
                 return (
                   <button
                     key={prof.id}
+                    ref={(el) => {
+                      radioRefs.current[idx] = el;
+                    }}
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    tabIndex={active ? 0 : -1}
                     onClick={() =>
                       updatePreferences({ performanceProfile: prof.id })
                     }
+                    onKeyDown={(e) => {
+                      const len = PERFORMANCE_PROFILES.length;
+                      let nextIdx: number | null = null;
+                      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                        nextIdx = (idx + 1) % len;
+                      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                        nextIdx = (idx - 1 + len) % len;
+                      } else if (e.key === "Home") {
+                        nextIdx = 0;
+                      } else if (e.key === "End") {
+                        nextIdx = len - 1;
+                      }
+                      if (nextIdx !== null) {
+                        e.preventDefault();
+                        updatePreferences({
+                          performanceProfile: PERFORMANCE_PROFILES[nextIdx].id,
+                        });
+                        radioRefs.current[nextIdx]?.focus();
+                      }
+                    }}
                     className={`h-7 rounded-lg py-0.5 text-[11px] transition-colors ${
                       active
                         ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"

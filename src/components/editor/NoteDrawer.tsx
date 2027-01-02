@@ -279,6 +279,22 @@ export function NoteDrawer() {
           <div
             role="tablist"
             aria-label="Note view mode"
+            onKeyDown={(e) => {
+              const order: EditorMode[] = ["read", "edit", "split"];
+              const idx = order.indexOf(editorMode);
+              let nextIdx: number | null = null;
+              if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
+              else if (e.key === "ArrowLeft")
+                nextIdx = (idx - 1 + order.length) % order.length;
+              else if (e.key === "Home") nextIdx = 0;
+              else if (e.key === "End") nextIdx = order.length - 1;
+              if (nextIdx !== null) {
+                e.preventDefault();
+                setEditorMode(order[nextIdx]);
+                const tabs = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                tabs[nextIdx]?.focus();
+              }
+            }}
             className="flex items-center rounded-lg bg-orbit-elevated p-0.5 ring-1 ring-white/[0.07]"
           >
             {(

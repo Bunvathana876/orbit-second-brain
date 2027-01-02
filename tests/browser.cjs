@@ -810,7 +810,39 @@ async function test() {
       document.activeElement.getAttribute("role") === "tab" &&
       getComputedStyle(document.activeElement).outlineStyle !== "none"
     ));
+    // Keyboard tablist navigation (Read -> Edit -> Read)
+    await restart.keyboard.press("ArrowRight");
+    assert.equal(
+      await restart.getByRole("tab", { name: "Edit", exact: true }).getAttribute("aria-selected"),
+      "true"
+    );
+    await restart.keyboard.press("ArrowLeft");
+    assert.equal(
+      await restart.getByRole("tab", { name: "Read", exact: true }).getAttribute("aria-selected"),
+      "true"
+    );
     await restart.getByText("East team", { exact: true }).first().waitFor();
+    await button(restart, "Close note panel").click();
+    // View panel keyboard focus move, Performance profile radiogroup arrows, and Escape restoration
+    await button(restart, "View").focus();
+    await restart.keyboard.press("Enter");
+    await restart.locator('aside[aria-label="View and appearance settings"]').waitFor();
+    await restart.getByRole("radio", { name: "Balanced", exact: true }).focus();
+    await restart.keyboard.press("ArrowRight");
+    assert.equal(
+      await restart.getByRole("radio", { name: "Perf", exact: true }).getAttribute("aria-checked"),
+      "true"
+    );
+    await restart.keyboard.press("ArrowLeft");
+    assert.equal(
+      await restart.getByRole("radio", { name: "Balanced", exact: true }).getAttribute("aria-checked"),
+      "true"
+    );
+    await restart.keyboard.press("Escape");
+    await restart.locator('aside[aria-label="View and appearance settings"]').waitFor({ state: "hidden" });
+    await until(() => restart.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label") === "View"
+    ));
     await open(restart, "LinkReview", "LinkReview");
     const choose = button(restart, "Project plan · 2 matches");
     await choose.click();
