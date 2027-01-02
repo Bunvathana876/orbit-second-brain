@@ -15,9 +15,18 @@ export type EditorMode = "read" | "edit" | "split";
 
 export type DatasetScale = "demo" | "100" | "1000" | "5000" | "10000";
 
-export type PerformanceProfile = "eco" | "balanced" | "performance" | "auto";
+export type PerformanceProfile =
+  | "local-ai"
+  | "eco"
+  | "balanced"
+  | "performance"
+  | "auto";
 
-export type EffectiveQualityTier = "eco" | "balanced" | "performance";
+export type EffectiveQualityTier =
+  | "local-ai"
+  | "eco"
+  | "balanced"
+  | "performance";
 
 export type RenderActivityState =
   | "active"

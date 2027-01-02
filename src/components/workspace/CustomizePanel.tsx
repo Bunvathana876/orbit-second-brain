@@ -19,6 +19,11 @@ const PERFORMANCE_PROFILES: {
   hint: string;
 }[] = [
   {
+    id: "local-ai",
+    label: "Local AI",
+    hint: "Local AI — Minimize background graphics and processing to leave more resources available for local AI models.",
+  },
+  {
     id: "eco",
     label: "Eco",
     hint: "Coolest Mac & battery · 10–30 FPS · 0 FPS static",
@@ -235,14 +240,16 @@ export function CustomizePanel() {
               <span className="text-[12px] text-orbit-secondary">
                 Performance profile
               </span>
-              <span className="font-mono text-[10.5px] capitalize text-orbit-muted">
-                {preferences.performanceProfile}
+              <span className="font-mono text-[10.5px] text-orbit-muted">
+                {PERFORMANCE_PROFILES.find(
+                  (p) => p.id === preferences.performanceProfile
+                )?.label ?? preferences.performanceProfile}
               </span>
             </div>
             <div
               role="radiogroup"
               aria-label="Performance profile"
-              className="grid grid-cols-4 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1"
             >
               {PERFORMANCE_PROFILES.map((prof, idx) => {
                 const active = preferences.performanceProfile === prof.id;

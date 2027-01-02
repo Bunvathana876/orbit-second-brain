@@ -22,8 +22,12 @@ export function PerfMonitor() {
     perfTelemetryStore.getSnapshot
   );
 
+  const tierLabel = (tName: string) =>
+    tName === "local-ai" ? "Local AI" : tName;
   const profileText =
-    t.profile === "auto" ? `auto→${t.effectiveTier}` : t.profile;
+    t.profile === "auto"
+      ? `auto→${tierLabel(t.effectiveTier)}`
+      : tierLabel(t.profile);
 
   return (
     <aside

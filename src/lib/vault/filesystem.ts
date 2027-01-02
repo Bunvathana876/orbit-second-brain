@@ -205,7 +205,7 @@ function validatePreferences(patch: Partial<OrbitPreferences>) {
     galaxyPreset: ["galaxy", "spiral", "orbits", "deep-field", "minimal"],
     labelDensity: ["minimal", "smart", "all"],
     neighborDepth: [1, 2],
-    performanceProfile: ["eco", "balanced", "performance", "auto"],
+    performanceProfile: ["local-ai", "eco", "balanced", "performance", "auto"],
   };
   for (const [key, value] of Object.entries(patch)) {
     check(Object.hasOwn(DEFAULT_PREFERENCES, key));

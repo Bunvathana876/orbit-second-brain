@@ -19,9 +19,29 @@ export interface QualityPresetConfig {
   milkyWayStarCount: number;
   antialias: boolean;
   powerPreference: WebGLPowerPreference;
+  ambientAnimation: boolean;
+  allowStarPulse: boolean;
+  allowAutoOrbit: boolean;
 }
 
 export const QUALITY_PRESETS: Record<EffectiveQualityTier, QualityPresetConfig> = {
+  "local-ai": {
+    tier: "local-ai",
+    interactionFps: 28,
+    activeAnimFps: 0,
+    idleAnimFps: 0,
+    drawerBgFps: 0,
+    dprBlackHole: 0.75,
+    dprOther: 0.85,
+    shaderQuality: 0.45,
+    skyStarCount: 450,
+    milkyWayStarCount: 1100,
+    antialias: false,
+    powerPreference: "low-power",
+    ambientAnimation: false,
+    allowStarPulse: false,
+    allowAutoOrbit: false,
+  },
   eco: {
     tier: "eco",
     interactionFps: 30,
@@ -35,6 +55,9 @@ export const QUALITY_PRESETS: Record<EffectiveQualityTier, QualityPresetConfig> 
     milkyWayStarCount: 2400,
     antialias: false,
     powerPreference: "low-power",
+    ambientAnimation: true,
+    allowStarPulse: false,
+    allowAutoOrbit: false,
   },
   balanced: {
     tier: "balanced",
@@ -49,6 +72,9 @@ export const QUALITY_PRESETS: Record<EffectiveQualityTier, QualityPresetConfig> 
     milkyWayStarCount: 7800,
     antialias: true,
     powerPreference: "default",
+    ambientAnimation: true,
+    allowStarPulse: true,
+    allowAutoOrbit: true,
   },
   performance: {
     tier: "performance",
@@ -63,6 +89,9 @@ export const QUALITY_PRESETS: Record<EffectiveQualityTier, QualityPresetConfig> 
     milkyWayStarCount: 12400,
     antialias: true,
     powerPreference: "high-performance",
+    ambientAnimation: true,
+    allowStarPulse: true,
+    allowAutoOrbit: true,
   },
 };
 
@@ -82,6 +111,7 @@ export function migratePerformancePreferences(
   loaded: Partial<OrbitPreferences>
 ): Pick<OrbitPreferences, "performanceProfile" | "lowPowerMode"> {
   if (
+    loaded.performanceProfile === "local-ai" ||
     loaded.performanceProfile === "eco" ||
     loaded.performanceProfile === "balanced" ||
     loaded.performanceProfile === "performance" ||
@@ -89,7 +119,9 @@ export function migratePerformancePreferences(
   ) {
     return {
       performanceProfile: loaded.performanceProfile,
-      lowPowerMode: loaded.performanceProfile === "eco",
+      lowPowerMode:
+        loaded.performanceProfile === "eco" ||
+        loaded.performanceProfile === "local-ai",
     };
   }
   if (loaded.lowPowerMode === true) {
@@ -108,7 +140,9 @@ export function normalizePerformancePatch(
   if (patch.performanceProfile !== undefined) {
     return {
       ...patch,
-      lowPowerMode: patch.performanceProfile === "eco",
+      lowPowerMode:
+        patch.performanceProfile === "eco" ||
+        patch.performanceProfile === "local-ai",
     };
   }
   if (patch.lowPowerMode !== undefined) {

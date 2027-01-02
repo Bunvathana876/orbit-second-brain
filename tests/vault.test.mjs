@@ -1454,8 +1454,24 @@ test("performance profiles: lowPowerMode migration, AutoTierController hysteresi
     performanceProfile: "auto",
     lowPowerMode: false,
   });
+  assert.deepEqual(normalizePerformancePatch({ performanceProfile: "local-ai" }), {
+    performanceProfile: "local-ai",
+    lowPowerMode: true,
+  });
+  assert.deepEqual(migratePerformancePreferences({ performanceProfile: "local-ai" }), {
+    performanceProfile: "local-ai",
+    lowPowerMode: true,
+  });
 
-  // 2. DPR resolution respects profile caps
+  // 2. DPR resolution and Local AI zero-idle budgets
+  assert.equal(QUALITY_PRESETS["local-ai"].idleAnimFps, 0);
+  assert.equal(QUALITY_PRESETS["local-ai"].activeAnimFps, 0);
+  assert.equal(QUALITY_PRESETS["local-ai"].drawerBgFps, 0);
+  assert.equal(QUALITY_PRESETS["local-ai"].ambientAnimation, false);
+  assert.equal(QUALITY_PRESETS["local-ai"].allowStarPulse, false);
+  assert.equal(QUALITY_PRESETS["local-ai"].allowAutoOrbit, false);
+  assert.deepEqual(resolveDprForMode(QUALITY_PRESETS["local-ai"], "black-hole"), [0.75, 0.75]);
+  assert.deepEqual(resolveDprForMode(QUALITY_PRESETS["local-ai"], "galaxy"), [0.75, 0.85]);
   assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.eco, "black-hole"), [0.75, 0.85]);
   assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.balanced, "black-hole"), [0.75, 1.15]);
   assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.performance, "galaxy"), [0.75, 1.75]);
@@ -1485,8 +1501,11 @@ test("performance profiles: lowPowerMode migration, AutoTierController hysteresi
     "eco"
   );
 
-  // 4. FilesystemRepository persists & validates performanceProfile + showPerfMonitor
+  // 4. FilesystemRepository persists & validates performanceProfile (including local-ai) + showPerfMonitor
   const { config, repo } = setup(t);
+  await repo.savePreferences({ performanceProfile: "local-ai", showPerfMonitor: true });
+  const reloadedLocalAi = new FilesystemRepository(config);
+  assert.equal((await reloadedLocalAi.getPreferences()).performanceProfile, "local-ai");
   await repo.savePreferences({ performanceProfile: "auto", showPerfMonitor: true });
   const reloaded = new FilesystemRepository(config);
   const prefs = await reloaded.getPreferences();

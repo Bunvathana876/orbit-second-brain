@@ -213,9 +213,13 @@ export function RenderScheduler({
       return { state: "paused", targetFps: 0 };
     }
 
+    if (!preset.ambientAnimation) {
+      return { state: "idle", targetFps: 0 };
+    }
+
     if (p.mapMode === "graph") {
       // Graph mode is completely stationary when settled and no star is pulsing
-      if (p.hasPulsingSelection && p.effectiveTier !== "eco") {
+      if (p.hasPulsingSelection && preset.allowStarPulse) {
         return { state: "idle", targetFps: 10 };
       }
       return { state: "idle", targetFps: 0 };

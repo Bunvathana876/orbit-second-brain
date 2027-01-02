@@ -480,7 +480,10 @@ export const UniverseCanvas = React.memo(function UniverseCanvas({
       ? autoTier
       : preferences.performanceProfile;
   const qualityConfig = QUALITY_PRESETS[effectiveTier];
-  const isEcoTier = effectiveTier === "eco";
+  const isLowResourceTier =
+    effectiveTier === "eco" || effectiveTier === "local-ai";
+  const effectiveAmbientPaused =
+    effectiveMotionPaused || !qualityConfig.ambientAnimation;
   const activityBus = useMemo(() => createSceneActivityBus(), []);
 
   const currentPosMapRef = useRef<Map<string, THREE.Vector3>>(new Map());
@@ -683,25 +686,25 @@ export const UniverseCanvas = React.memo(function UniverseCanvas({
           galaxyPreset={preferences.galaxyPreset}
           dustDensity={preferences.dustDensity}
           realNoteCount={visibleNotes.length}
-          lowPower={isEcoTier}
+          lowPower={isLowResourceTier}
           shaderQuality={qualityConfig.shaderQuality}
           skyStarCount={qualityConfig.skyStarCount}
           milkyWayStarCount={qualityConfig.milkyWayStarCount}
-          paused={effectiveMotionPaused}
+          paused={effectiveAmbientPaused}
           activityBus={activityBus}
         />
 
         <BlackHoleCore
           visibleWeight={preferences.mapMode === "black-hole" ? 1 : 0}
-          paused={effectiveMotionPaused}
-          lowPower={isEcoTier}
+          paused={effectiveAmbientPaused}
+          lowPower={isLowResourceTier}
           shaderQuality={qualityConfig.shaderQuality}
           glowIntensity={preferences.glowIntensity}
           activityBus={activityBus}
         />
 
         <NoteConstellations
-          paused={effectiveMotionPaused}
+          paused={effectiveAmbientPaused}
           notes={visibleNotes}
           edges={index.edges}
           unresolvedNodes={index.unresolvedNodes}
@@ -720,7 +723,7 @@ export const UniverseCanvas = React.memo(function UniverseCanvas({
           directNeighborIds={directNeighborIds}
           focusedNeighborIds={focusedNeighborIds}
           glowIntensity={preferences.glowIntensity}
-          lowPower={isEcoTier}
+          lowPower={isLowResourceTier}
           activityBus={activityBus}
           onHoverNote={setHoveredNoteId}
           onSelectNote={(id) => selectStar(id)}
@@ -757,9 +760,9 @@ export const UniverseCanvas = React.memo(function UniverseCanvas({
 
         <CameraRig
           mapMode={preferences.mapMode}
-          autoOrbit={preferences.autoOrbit}
-          paused={effectiveMotionPaused}
-          lowPower={isEcoTier}
+          autoOrbit={preferences.autoOrbit && qualityConfig.allowAutoOrbit}
+          paused={effectiveAmbientPaused}
+          lowPower={isLowResourceTier}
           inspectorOpen={inspectorVisible}
           navigatorVisible={navigatorVisible}
           focusTargetPosition={focusTargetInfo.pos}
