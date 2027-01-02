@@ -1207,7 +1207,8 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
 
   const pendingPrefs = useRef<Partial<OrbitPreferences>>({});
   const updatePreferences = (patch: Partial<OrbitPreferences>) => {
-    if (!webgl && patch.listViewFallback === false) {
+    const targetStyle = patch.visualStyle ?? preferences.visualStyle;
+    if (!webgl && targetStyle !== "ascii" && patch.listViewFallback === false) {
       showToast("WebGL 2 unavailable. Using List view.");
       return;
     }

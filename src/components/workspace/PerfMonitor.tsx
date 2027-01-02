@@ -46,10 +46,19 @@ export function PerfMonitor() {
         <span className="tabular-nums">DPR {t.dpr.toFixed(2)}</span>
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-orbit-muted tabular-nums">
-        <span>calls {t.drawCalls}</span>
-        <span>tris {t.triangles}</span>
-        <span>geo {t.geometries}</span>
-        <span>tex {t.textures}</span>
+        {t.rendererKind === "ascii" ? (
+          <>
+            <span>ASCII</span>
+            <span>cells {t.asciiCells ?? 0}</span>
+          </>
+        ) : (
+          <>
+            <span>calls {t.drawCalls}</span>
+            <span>tris {t.triangles}</span>
+            <span>geo {t.geometries}</span>
+            <span>tex {t.textures}</span>
+          </>
+        )}
         {t.jsHeapMiB !== null && <span>heap {t.jsHeapMiB} MiB</span>}
       </div>
     </aside>

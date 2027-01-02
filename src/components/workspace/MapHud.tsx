@@ -606,6 +606,12 @@ export function MapHud() {
                 </span>
               </>
             )}
+            {preferences.visualStyle === "ascii" && (
+              <>
+                <span className="text-orbit-muted">·</span>
+                <span className="text-orbit-university">ASCII</span>
+              </>
+            )}
             {(preferences.performanceProfile === "local-ai" ||
               preferences.lowPowerMode) && (
               <>

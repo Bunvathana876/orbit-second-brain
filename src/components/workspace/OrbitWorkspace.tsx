@@ -49,6 +49,21 @@ const UniverseCanvas = dynamic(
   }
 );
 
+const AsciiUniverseCanvas = dynamic(
+  () =>
+    import("@/components/ascii/AsciiUniverseCanvas").then(
+      (mod) => mod.AsciiUniverseCanvas
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-[#02040a] font-mono text-[12px] text-orbit-muted">
+        Initializing ASCII atlas...
+      </div>
+    ),
+  }
+);
+
 export function OrbitWorkspace() {
   const { preferences, selectedNote, webgl, drawerOpen, agentModalOpen } = useOrbit();
   const [narrow, setNarrow] = useState(false);
@@ -97,12 +112,19 @@ export function OrbitWorkspace() {
         {/* Floating View & Graphics Popover */}
         <CustomizePanel />
 
-        {/* Edge-to-Edge 3D WebGL Universe (unmounted in List view to release GPU/unified memory) */}
-        {!preferences.listViewFallback && webgl && (
-          <div className="h-full w-full">
-            <UniverseCanvas covered={covered} />
-          </div>
-        )}
+        {/* Edge-to-Edge Universe (ASCII Canvas 2D or Cinematic WebGL; unmounted in List view) */}
+        {!preferences.listViewFallback &&
+          (preferences.visualStyle === "ascii" ? (
+            <div className="h-full w-full">
+              <AsciiUniverseCanvas covered={covered} />
+            </div>
+          ) : (
+            webgl && (
+              <div className="h-full w-full">
+                <UniverseCanvas covered={covered} />
+              </div>
+            )
+          ))}
 
         {preferences.listViewFallback && <ListViewFallback />}
 

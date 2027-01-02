@@ -6,12 +6,33 @@ import { FrameRate, useOrbit } from "@/context/OrbitContext";
 import { folderColor } from "@/lib/markdown/parser";
 import { DEFAULT_PREFERENCES } from "@/lib/vault/repository";
 import {
+  AsciiDensity,
   DatasetScale,
   GalaxyPreset,
   PerformanceProfile,
   SceneCameraPreset,
   TopFolder,
+  VisualStyle,
 } from "@/types/orbit";
+
+const VISUAL_STYLES: { id: VisualStyle; label: string; hint: string }[] = [
+  {
+    id: "cinematic",
+    label: "Cinematic 3D",
+    hint: "WebGL shaders · volumetric galaxy & relativistic disc",
+  },
+  {
+    id: "ascii",
+    label: "ASCII",
+    hint: "Lightweight Canvas 2D glyphs · Event Horizon & Spiral Bloom",
+  },
+];
+
+const ASCII_DENSITIES: { id: AsciiDensity; label: string }[] = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
 
 const PERFORMANCE_PROFILES: {
   id: PerformanceProfile;
@@ -96,6 +117,7 @@ export function CustomizePanel() {
 
   const panelRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const styleRadioRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const radioRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
@@ -145,6 +167,8 @@ export function CustomizePanel() {
             type="button"
             onClick={() =>
               updatePreferences({
+                visualStyle: DEFAULT_PREFERENCES.visualStyle,
+                asciiDensity: DEFAULT_PREFERENCES.asciiDensity,
                 galaxyPreset: DEFAULT_PREFERENCES.galaxyPreset,
                 glowIntensity: DEFAULT_PREFERENCES.glowIntensity,
                 dustDensity: DEFAULT_PREFERENCES.dustDensity,
@@ -176,6 +200,106 @@ export function CustomizePanel() {
       </div>
 
       <div className="overflow-y-auto p-3.5 space-y-4 text-[12.5px]">
+        {/* Visual Style Switcher (Cinematic 3D / ASCII) */}
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-[12px] font-medium text-orbit-secondary">
+              Visual style
+            </span>
+            <span className="font-mono text-[10.5px] text-orbit-muted">
+              {preferences.visualStyle === "ascii" ? "ASCII" : "Cinematic 3D"}
+            </span>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Visual style"
+            className="grid grid-cols-2 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1"
+          >
+            {VISUAL_STYLES.map((style, idx) => {
+              const active = preferences.visualStyle === style.id;
+              return (
+                <button
+                  key={style.id}
+                  ref={(el) => {
+                    styleRadioRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() =>
+                    updatePreferences({
+                      visualStyle: style.id,
+                      ...(style.id === "ascii" ? { listViewFallback: false } : {}),
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    let nextIdx: number | null = null;
+                    if (
+                      e.key === "ArrowRight" ||
+                      e.key === "ArrowDown" ||
+                      e.key === "ArrowLeft" ||
+                      e.key === "ArrowUp"
+                    ) {
+                      nextIdx = (idx + 1) % VISUAL_STYLES.length;
+                    } else if (e.key === "Home") {
+                      nextIdx = 0;
+                    } else if (e.key === "End") {
+                      nextIdx = VISUAL_STYLES.length - 1;
+                    }
+                    if (nextIdx !== null) {
+                      e.preventDefault();
+                      const chosen = VISUAL_STYLES[nextIdx].id;
+                      updatePreferences({
+                        visualStyle: chosen,
+                        ...(chosen === "ascii" ? { listViewFallback: false } : {}),
+                      });
+                      styleRadioRefs.current[nextIdx]?.focus();
+                    }
+                  }}
+                  className={`h-7 rounded-lg py-0.5 text-[11.5px] transition-colors ${
+                    active
+                      ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
+                      : "text-orbit-muted hover:text-orbit-text"
+                  }`}
+                >
+                  {style.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="mt-1 block text-[10.5px] text-orbit-muted">
+            {
+              VISUAL_STYLES.find((s) => s.id === preferences.visualStyle)?.hint
+            }
+          </span>
+
+          {preferences.visualStyle === "ascii" && (
+            <div className="mt-2.5">
+              <span className="mb-1.5 block text-[12px] text-orbit-secondary">
+                Character density
+              </span>
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1">
+                {ASCII_DENSITIES.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    aria-pressed={preferences.asciiDensity === d.id}
+                    onClick={() => updatePreferences({ asciiDensity: d.id })}
+                    className={`h-7 rounded-lg py-0.5 text-[11.5px] transition-colors ${
+                      preferences.asciiDensity === d.id
+                        ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
+                        : "text-orbit-muted hover:text-orbit-text"
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Camera Angle Presets (Tilted, Edge-on, Overhead, Close) */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">

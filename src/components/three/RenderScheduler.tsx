@@ -268,6 +268,7 @@ export function RenderScheduler({
               profile: propsRef.current.profile,
               effectiveTier: propsRef.current.effectiveTier,
               dpr: Number(gl.getPixelRatio().toFixed(2)),
+              rendererKind: "webgl",
               ...(detailed
                 ? {
                     drawCalls: gl.info.render.calls,
@@ -466,6 +467,7 @@ export function RenderScheduler({
             effectiveTier: propsRef.current.effectiveTier,
             renderState: state,
             dpr: Number(gl.getPixelRatio().toFixed(2)),
+            rendererKind: "webgl",
             drawCalls: gl.info.render.calls,
             triangles: gl.info.render.triangles,
             geometries: gl.info.memory.geometries,
