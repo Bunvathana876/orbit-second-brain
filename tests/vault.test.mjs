@@ -33,6 +33,7 @@ import {
   QUALITY_PRESETS,
   resolveDprForMode,
 } from "../src/lib/spatial/performance.ts";
+import { AdaptiveVaultPoller, getPollingIntervalMs } from "../src/lib/vault/polling.ts";
 import {
   DEMO_VAULT_NOTES,
   generateBenchmarkNotes,
@@ -1514,4 +1515,98 @@ test("performance profiles: lowPowerMode migration, AutoTierController hysteresi
   await assert.rejects(() =>
     repo.savePreferences({ performanceProfile: "turbo" })
   );
+});
+
+test("adaptive vault poller resumes active cadence promptly after Local AI idle without keystroke spam", async () => {
+  assert.equal(getPollingIntervalMs("local-ai", true), 5000);
+  assert.equal(getPollingIntervalMs("local-ai", false), 45_000);
+  assert.equal(getPollingIntervalMs("balanced", true), 3500);
+  assert.equal(getPollingIntervalMs("balanced", false), 12_000);
+
+  let clock = 0;
+  let hidden = false;
+  let drawerOpen = false;
+  let profile = "local-ai";
+  let nextId = 1;
+  let polls = 0;
+  const timers = new Map();
+
+  const poller = new AdaptiveVaultPoller({
+    now: () => clock,
+    isHidden: () => hidden,
+    isActiveContext: () => drawerOpen,
+    getProfile: () => profile,
+    setTimer: (fn, ms) => {
+      const id = nextId++;
+      timers.set(id, { fn, ms, fireAt: clock + ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    runPoll: async () => {
+      polls += 1;
+    },
+  });
+
+  // Start -> active cadence (5s)
+  poller.start();
+  assert.equal(timers.size, 1);
+  assert.equal([...timers.values()][0].ms, 5000);
+
+  // Advance past 20s idle threshold and complete a poll -> schedules 45s idle timer
+  clock = 25_000;
+  const firstTimer = [...timers.values()][0];
+  timers.clear();
+  firstTimer.fn();
+  await Promise.resolve();
+  assert.equal(polls, 1);
+  assert.equal(timers.size, 1);
+  assert.equal([...timers.values()][0].ms, 45_000);
+
+  // Scenario A: 1s into 45s idle wait, user opens note -> shortens timer to 4s (not 44s!)
+  clock = 26_000;
+  drawerOpen = true;
+  poller.notifyActivity(false);
+  assert.equal(polls, 1);
+  assert.equal(timers.size, 1);
+  assert.equal([...timers.values()][0].ms, 4000);
+
+  // Rapid repeated keystrokes while already on active timer must NOT reset/spam timers or polls
+  const activeTimerId = [...timers.keys()][0];
+  for (let i = 0; i < 20; i++) {
+    clock += 50;
+    poller.notifyActivity(true);
+  }
+  assert.equal(polls, 1);
+  assert.equal([...timers.keys()][0], activeTimerId);
+
+  // Go idle again -> schedules 45s idle timer
+  drawerOpen = false;
+  clock = 60_000;
+  const activeTimer = [...timers.values()][0];
+  timers.clear();
+  activeTimer.fn();
+  await Promise.resolve();
+  assert.equal(polls, 2);
+  assert.equal([...timers.values()][0].ms, 45_000);
+
+  // Scenario B: 10s into 45s idle wait (>5s since last poll), user opens note -> polls IMMEDIATELY!
+  clock = 70_000;
+  drawerOpen = true;
+  poller.notifyActivity(false);
+  await Promise.resolve();
+  assert.equal(polls, 3);
+  assert.equal([...timers.values()][0].ms, 5000);
+
+  // Hidden tab cancels all timers; visibility restore wakes and polls immediately
+  hidden = true;
+  poller.onVisibilityOrFocusWake();
+  assert.equal(timers.size, 0);
+  hidden = false;
+  poller.onVisibilityOrFocusWake();
+  await Promise.resolve();
+  assert.equal(polls, 4);
+  assert.equal(timers.size, 1);
+
+  poller.stop();
+  assert.equal(timers.size, 0);
 });

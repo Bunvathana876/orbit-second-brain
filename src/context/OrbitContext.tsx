@@ -41,6 +41,7 @@ import {
   DEFAULT_PREFERENCES,
   getLocalTodayDateString,
 } from "@/lib/vault/repository";
+import { AdaptiveVaultPoller } from "@/lib/vault/polling";
 import { generateBenchmarkNotes } from "@/lib/vault/demoVaultData";
 import { defaultRepository } from "@/lib/vault/http";
 
@@ -494,106 +495,57 @@ function startVaultPolling(deps: {
   saving: React.MutableRefObject<boolean>;
   drawerOpenRef: React.MutableRefObject<boolean>;
   profileRef: React.MutableRefObject<OrbitPreferences["performanceProfile"]>;
+  pollerRef: React.MutableRefObject<AdaptiveVaultPoller | null>;
   applySnapshot: React.MutableRefObject<(incoming: VaultNote[]) => void>;
   setSkipped: React.Dispatch<React.SetStateAction<SkipCounts | null>>;
   setLoadError: React.Dispatch<React.SetStateAction<string>>;
 }): () => void {
   if (!disk) return () => {};
   const activeDisk = disk;
-  let polling = false;
   let stopped = false;
-  let timerId: number | null = null;
-  let lastActivity = Date.now();
 
-  const markActivity = () => {
-    lastActivity = Date.now();
-  };
-
-  const scheduleNext = () => {
-    if (stopped) return;
-    if (timerId !== null) {
-      window.clearTimeout(timerId);
-      timerId = null;
-    }
-    // Zero background polling timers while tab is hidden (visibilitychange wakes cleanly).
-    if (document.hidden) return;
-    const idleMs = Date.now() - lastActivity;
-    const isActive = deps.drawerOpenRef.current || idleMs < 20_000;
-    const profile = deps.profileRef.current;
-    const nextDelay =
-      profile === "local-ai"
-        ? isActive
-          ? 5000
-          : 45_000
-        : profile === "eco"
-          ? isActive
-            ? 4500
-            : 24_000
-          : isActive
-            ? 3500
-            : 12_000;
-    timerId = window.setTimeout(() => {
-      timerId = null;
-      void poll();
-    }, nextDelay);
-  };
-
-  const poll = async () => {
-    if (stopped) return;
-    if (document.hidden) {
-      if (timerId !== null) {
-        window.clearTimeout(timerId);
-        timerId = null;
+  const poller = new AdaptiveVaultPoller({
+    now: () => Date.now(),
+    isHidden: () => document.hidden,
+    isActiveContext: () => deps.drawerOpenRef.current,
+    getProfile: () => deps.profileRef.current,
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (id) => window.clearTimeout(id),
+    runPoll: async () => {
+      if (stopped || deps.saving.current) return;
+      const generation = deps.mutation.current;
+      try {
+        const result = await activeDisk.snapshot(deps.revision.current);
+        if (stopped || deps.saving.current || generation !== deps.mutation.current)
+          return;
+        deps.revision.current = result.revision;
+        if (result.notes) deps.applySnapshot.current(result.notes);
+        deps.setSkipped(result.skipped ? result.skipReasons : null);
+        deps.setLoadError("");
+      } catch (error) {
+        if (!stopped) deps.setLoadError(errorMessage(error));
       }
-      return;
-    }
-    if (polling || deps.saving.current) {
-      scheduleNext();
-      return;
-    }
-    polling = true;
-    const generation = deps.mutation.current;
-    try {
-      const result = await activeDisk.snapshot(deps.revision.current);
-      if (stopped || deps.saving.current || generation !== deps.mutation.current)
-        return;
-      deps.revision.current = result.revision;
-      if (result.notes) deps.applySnapshot.current(result.notes);
-      deps.setSkipped(result.skipped ? result.skipReasons : null);
-      deps.setLoadError("");
-    } catch (error) {
-      if (!stopped) deps.setLoadError(errorMessage(error));
-    } finally {
-      polling = false;
-      scheduleNext();
-    }
-  };
+    },
+  });
+  deps.pollerRef.current = poller;
 
-  const onWake = () => {
-    if (document.hidden) {
-      if (timerId !== null) {
-        window.clearTimeout(timerId);
-        timerId = null;
-      }
-      return;
-    }
-    markActivity();
-    void poll();
-  };
+  const onActivity = () => poller.notifyActivity(true);
+  const onWake = () => poller.onVisibilityOrFocusWake();
 
-  scheduleNext();
+  poller.start();
   window.addEventListener("focus", onWake);
   document.addEventListener("visibilitychange", onWake);
-  window.addEventListener("pointerdown", markActivity, { passive: true });
-  window.addEventListener("keydown", markActivity, { passive: true });
+  window.addEventListener("pointerdown", onActivity, { passive: true });
+  window.addEventListener("keydown", onActivity, { passive: true });
 
   return () => {
     stopped = true;
-    if (timerId !== null) window.clearTimeout(timerId);
+    poller.stop();
+    if (deps.pollerRef.current === poller) deps.pollerRef.current = null;
     window.removeEventListener("focus", onWake);
     document.removeEventListener("visibilitychange", onWake);
-    window.removeEventListener("pointerdown", markActivity);
-    window.removeEventListener("keydown", markActivity);
+    window.removeEventListener("pointerdown", onActivity);
+    window.removeEventListener("keydown", onActivity);
   };
 }
 
@@ -847,9 +799,11 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     preferences.performanceProfile
   );
   profileRef.current = preferences.performanceProfile;
+  const pollerRef = useRef<AdaptiveVaultPoller | null>(null);
 
   // Adaptive background vault polling: profile-aware cadence (Local AI backs off to 45s idle),
-  // zero timers while tab is hidden, with immediate sync on window focus / visibility restore.
+  // zero timers while tab is hidden, immediate transition from idle -> active on input/editor open,
+  // and immediate sync on window focus / visibility restore.
   useEffect(() => {
     if (!disk || !ready) return;
     return startVaultPolling({
@@ -858,11 +812,16 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       saving,
       drawerOpenRef,
       profileRef,
+      pollerRef,
       applySnapshot,
       setSkipped,
       setLoadError,
     });
   }, [ready]);
+
+  useEffect(() => {
+    pollerRef.current?.notifyActivity(false);
+  }, [drawerOpen, preferences.performanceProfile]);
 
   useEffect(() => {
     if (!isDirty) setSaveFailure("");
