@@ -118,7 +118,7 @@ function NewNoteDialog({ createdFolders }: { createdFolders: string[] }) {
         cancel();
       }}
       aria-labelledby="orbit-new-note-title"
-      className="m-auto w-[520px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+      className="m-auto max-h-[calc(100dvh-1.5rem)] w-[520px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
     >
       {failure && (
         <p role="alert" className="text-sm text-orbit-resources">
@@ -372,7 +372,7 @@ export function WorkspaceModals() {
       <dialog
         ref={settingsDialogRef}
         aria-labelledby="orbit-vault-settings-title"
-        className="m-auto w-[500px] max-w-[calc(100vw-1.5rem)] rounded-2xl bg-orbit-panel p-5 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
+        className="m-auto max-h-[calc(100dvh-1.5rem)] w-[500px] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl bg-orbit-panel p-5 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] backdrop:bg-black/60 backdrop:backdrop-blur-[2px]"
       >
         <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
           <h1

@@ -129,7 +129,7 @@ export function CustomizePanel() {
     <aside
       ref={panelRef}
       aria-label="View and appearance settings"
-      className="pointer-events-auto absolute right-3.5 top-[62px] z-30 flex max-h-[calc(100vh-5.5rem)] w-[312px] max-w-[calc(100vw-1.75rem)] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 backdrop-blur-md shadow-[0_20px_52px_rgba(0,0,0,0.72)]"
+      className="pointer-events-auto absolute right-3.5 top-[62px] z-30 flex max-h-[calc(100dvh-5.5rem)] w-[312px] max-w-[calc(100vw-1.75rem)] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 backdrop-blur-md shadow-[0_20px_52px_rgba(0,0,0,0.72)]"
     >
       <div className="flex items-center justify-between border-b border-orbit-border px-3.5 py-2.5">
         <h2 className="text-[13.5px] font-medium text-orbit-text">

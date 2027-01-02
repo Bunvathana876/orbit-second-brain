@@ -76,7 +76,7 @@ export function OrbitWorkspace() {
   }, [preferences.mapMode, selectedNote]);
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-orbit-void text-orbit-text">
+    <div className="flex h-dvh w-screen overflow-hidden bg-orbit-void text-orbit-text">
       {/* Edge-to-Edge Cosmic Workspace + Floating Midnight Controls */}
       <main
         id="orbit-main"

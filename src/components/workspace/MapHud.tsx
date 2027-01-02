@@ -322,7 +322,7 @@ export function MapHud() {
                 ? `Selected note inspector: ${selectedNote.title}`
                 : `Selected folder inspector: ${selectedFolder}`
             }
-            className="pointer-events-auto absolute inset-x-3.5 bottom-16 sm:inset-x-auto sm:right-3.5 sm:top-[68px] sm:bottom-auto z-20 sm:flex max-h-[40vh] overflow-y-auto sm:max-h-[calc(100vh-8.5rem)] sm:w-[296px] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 p-3 sm:p-4 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.68)]"
+            className="pointer-events-auto absolute inset-x-3.5 bottom-16 sm:inset-x-auto sm:right-3.5 sm:top-[68px] sm:bottom-auto z-20 sm:flex max-h-[40dvh] overflow-y-auto sm:max-h-[calc(100dvh-8.5rem)] sm:w-[296px] flex-col rounded-2xl border border-orbit-border bg-orbit-panel/95 p-3 sm:p-4 backdrop-blur-md shadow-[0_18px_44px_rgba(0,0,0,0.68)]"
           >
             {selectedNote ? (
               <>

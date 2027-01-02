@@ -265,9 +265,9 @@ export function AgentHandoffModal() {
         if (!canClose()) e.preventDefault();
       }}
       aria-labelledby="orbit-agent-handoff-title"
-      className="m-auto w-[820px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-2rem)] overflow-hidden rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop:bg-black/65 backdrop:backdrop-blur-[2px]"
+      className="m-auto w-[820px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-2rem)] overflow-hidden rounded-2xl bg-orbit-panel p-0 text-orbit-text ring-1 ring-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.8)] backdrop:bg-black/65 backdrop:backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[calc(100vh-2rem)] flex-col">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-3.5">
           <div>

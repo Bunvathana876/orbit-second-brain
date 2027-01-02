@@ -223,7 +223,7 @@ export function NoteDrawer() {
             // A queued native close can arrive after Enter has reopened the chooser.
             if (!event.currentTarget.open) setChoices(null);
           }}
-          className="m-auto max-h-[70vh] w-[min(92vw,30rem)] rounded-2xl border border-orbit-border bg-orbit-panel p-5 text-orbit-text backdrop:bg-black/60"
+          className="m-auto max-h-[70dvh] w-[min(92vw,30rem)] overflow-y-auto rounded-2xl border border-orbit-border bg-orbit-panel p-5 text-orbit-text backdrop:bg-black/60"
         >
           <h2 className="font-medium">Choose a linked note</h2>
           <p className="mb-3 mt-1 text-sm text-orbit-secondary">
@@ -648,7 +648,7 @@ export function NoteDrawer() {
       >
         {/* MARKDOWN SOURCE EDITOR PANE */}
         {(editorMode === "edit" || editorMode === "split") && (
-          <div className="flex h-full min-h-[360px] flex-col bg-[#0C0D14]">
+          <div className="flex h-full min-h-[140px] sm:min-h-[240px] flex-col bg-[#0C0D14]">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-1.5 text-[11.5px] text-orbit-muted">
               <div className="flex items-center gap-1.5">
                 <button
