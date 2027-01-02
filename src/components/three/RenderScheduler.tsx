@@ -258,12 +258,28 @@ export function RenderScheduler({
         idleFpsZeroTimerRef.current = window.setTimeout(() => {
           idleFpsZeroTimerRef.current = null;
           if (lastStateRef.current === "paused" || lastStateRef.current === "hidden" || computeTarget(performance.now()).targetFps === 0) {
+            const detailed = perfTelemetryStore.hasDetailedSubscribers();
+            const perfMem = detailed
+              ? (performance as Performance & { memory?: PerformanceMemoryLike }).memory
+              : undefined;
             perfTelemetryStore.publish({
               fps: 0,
               renderState: lastStateRef.current,
               profile: propsRef.current.profile,
               effectiveTier: propsRef.current.effectiveTier,
               dpr: Number(gl.getPixelRatio().toFixed(2)),
+              ...(detailed
+                ? {
+                    drawCalls: gl.info.render.calls,
+                    triangles: gl.info.render.triangles,
+                    geometries: gl.info.memory.geometries,
+                    textures: gl.info.memory.textures,
+                    jsHeapMiB:
+                      typeof perfMem?.usedJSHeapSize === "number"
+                        ? Number((perfMem.usedJSHeapSize / 1048576).toFixed(1))
+                        : null,
+                  }
+                : {}),
             });
           }
         }, 500);

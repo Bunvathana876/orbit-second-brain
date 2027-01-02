@@ -188,7 +188,10 @@ try {
 
   // 1. 100-transition GPU disposal check: Black Hole -> Galaxy -> Graph -> List -> Black Hole (25 x 4 = 100)
   await page.getByRole("tab", { name: "Black hole", exact: true }).click();
-  await new Promise((r) => setTimeout(r, 900));
+  await until(async () => {
+    const m = await parseMonitor(page);
+    return (m.geo ?? 0) > 0 && (m.tex ?? 0) > 0;
+  });
   const gpuStart = await parseMonitor(page);
 
   if ((await page.getByRole("button", { name: /List view/ }).count()) === 0) {
@@ -210,18 +213,29 @@ try {
     await new Promise((r) => setTimeout(r, 80));
   }
   await page.keyboard.press("Meta+b"); // close Sidebar
-  await new Promise((r) => setTimeout(r, 900));
+  await until(async () => {
+    const m = await parseMonitor(page);
+    return (m.geo ?? 0) > 0 && (m.tex ?? 0) > 0;
+  });
   const gpuEnd = await parseMonitor(page);
   const canvasRestoredCount = await page.locator("canvas").count();
   assert.equal(listCanvasCountMax, 0, "List view must unmount WebGL canvas");
   assert.equal(canvasRestoredCount, 1, "Returning to 3D map must restore WebGL canvas");
   assert.ok(
-    gpuEnd.geo !== null && gpuStart.geo !== null && gpuEnd.geo <= gpuStart.geo + 2,
-    `GPU geometries must stabilize (start=${gpuStart.geo}, end=${gpuEnd.geo})`
+    (gpuStart.geo ?? 0) > 0 && (gpuStart.tex ?? 0) > 0,
+    `Initial active GPU counters must be non-zero (start=${JSON.stringify(gpuStart)})`
   );
   assert.ok(
-    gpuEnd.tex !== null && gpuStart.tex !== null && gpuEnd.tex <= gpuStart.tex + 1,
-    `GPU textures must stabilize (start=${gpuStart.tex}, end=${gpuEnd.tex})`
+    (gpuEnd.geo ?? 0) > 0 && (gpuEnd.tex ?? 0) > 0,
+    `Post-transition GPU counters must be non-zero (end=${JSON.stringify(gpuEnd)})`
+  );
+  assert.ok(
+    gpuEnd.geo <= gpuStart.geo + 2,
+    `GPU geometries must stabilize without leaks (start=${gpuStart.geo}, end=${gpuEnd.geo})`
+  );
+  assert.ok(
+    gpuEnd.tex <= gpuStart.tex + 1,
+    `GPU textures must stabilize without leaks (start=${gpuStart.tex}, end=${gpuEnd.tex})`
   );
   report.gpuDisposal100Transitions = {
     transitions: 100,
