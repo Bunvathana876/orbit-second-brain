@@ -97,14 +97,12 @@ export function OrbitWorkspace() {
         {/* Floating View & Graphics Popover */}
         <CustomizePanel />
 
-        {/* Persistent Edge-to-Edge 3D WebGL Universe */}
-        <div
-          className={
-            preferences.listViewFallback ? "hidden" : "h-full w-full"
-          }
-        >
-          {webgl && <UniverseCanvas covered={covered} />}
-        </div>
+        {/* Edge-to-Edge 3D WebGL Universe (unmounted in List view to release GPU/unified memory) */}
+        {!preferences.listViewFallback && webgl && (
+          <div className="h-full w-full">
+            <UniverseCanvas covered={covered} />
+          </div>
+        )}
 
         {preferences.listViewFallback && <ListViewFallback />}
 

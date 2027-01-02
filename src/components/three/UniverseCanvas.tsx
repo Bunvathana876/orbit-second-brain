@@ -694,14 +694,16 @@ export const UniverseCanvas = React.memo(function UniverseCanvas({
           activityBus={activityBus}
         />
 
-        <BlackHoleCore
-          visibleWeight={preferences.mapMode === "black-hole" ? 1 : 0}
-          paused={effectiveAmbientPaused}
-          lowPower={isLowResourceTier}
-          shaderQuality={qualityConfig.shaderQuality}
-          glowIntensity={preferences.glowIntensity}
-          activityBus={activityBus}
-        />
+        {preferences.mapMode === "black-hole" && (
+          <BlackHoleCore
+            visibleWeight={1}
+            paused={effectiveAmbientPaused}
+            lowPower={isLowResourceTier}
+            shaderQuality={qualityConfig.shaderQuality}
+            glowIntensity={preferences.glowIntensity}
+            activityBus={activityBus}
+          />
+        )}
 
         <NoteConstellations
           paused={effectiveAmbientPaused}

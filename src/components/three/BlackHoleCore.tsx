@@ -72,7 +72,7 @@ const RAYMARCH_FRAGMENT = /* glsl */ `
     float v = 0.0;
     float a = 0.54;
     mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
-    int octaves = uQuality < 0.72 ? 3 : 4;
+    int octaves = uQuality < 0.50 ? 2 : (uQuality < 0.72 ? 3 : 4);
     for (int i = 0; i < 4; i++) {
       if (i >= octaves) break;
       v += a * valueNoise(p);
@@ -192,8 +192,8 @@ const RAYMARCH_FRAGMENT = /* glsl */ `
     float minR = 100.0;
     int crossings = 0;
 
-    int maxSteps = uQuality < 0.65 ? 64 : (uQuality < 0.90 ? 92 : 120);
-    float strideMul = uQuality < 0.65 ? 1.24 : (uQuality < 0.90 ? 1.08 : 1.0);
+    int maxSteps = uQuality < 0.50 ? 48 : (uQuality < 0.65 ? 64 : (uQuality < 0.90 ? 92 : 120));
+    float strideMul = uQuality < 0.50 ? 1.42 : (uQuality < 0.65 ? 1.24 : (uQuality < 0.90 ? 1.08 : 1.0));
 
     for (int i = 0; i < 120; i++) {
       if (i >= maxSteps) break;
@@ -318,10 +318,11 @@ export function BlackHoleCore({
   const volumeGeo = useMemo(() => new THREE.SphereGeometry(14.6, 24, 24), []);
   useEffect(
     () => () => {
+      activityBus.notifyModeFading(false);
       volumeGeo.dispose();
       matRef.current?.dispose();
     },
-    [volumeGeo]
+    [activityBus, volumeGeo]
   );
 
   useFrame((_, delta) => {

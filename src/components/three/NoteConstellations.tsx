@@ -388,11 +388,11 @@ export function NoteConstellations({
     return geo;
   }, [maxSegments]);
 
-  const reticleGeo = useMemo(() => new THREE.RingGeometry(0.91, 1.0, 48), []);
+  const reticleGeo = useMemo(() => new THREE.RingGeometry(0.91, 1.0, 32), []);
+  const compactCore = notes.length > 1000 || lowPower;
   const coreGeo = useMemo(
-    () => new THREE.SphereGeometry(1, notes.length > 1000 ? 8 : 16, notes.length > 1000 ? 6 : 16),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [notes.length > 1000]
+    () => new THREE.SphereGeometry(1, compactCore ? 8 : 16, compactCore ? 6 : 16),
+    [compactCore]
   );
   const haloGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
   const hitGeo = useMemo(() => new THREE.SphereGeometry(1, 8, 8), []);
