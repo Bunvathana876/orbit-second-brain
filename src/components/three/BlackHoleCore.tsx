@@ -3,12 +3,15 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import type { SceneActivityBus } from "@/components/three/RenderScheduler";
 
 interface BlackHoleCoreProps {
   visibleWeight: number;
   paused: boolean;
   lowPower: boolean;
+  shaderQuality: number;
   glowIntensity: number;
+  activityBus: SceneActivityBus;
 }
 
 const RAYMARCH_VERTEX = /* glsl */ `
@@ -69,7 +72,9 @@ const RAYMARCH_FRAGMENT = /* glsl */ `
     float v = 0.0;
     float a = 0.54;
     mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+    int octaves = uQuality < 0.72 ? 3 : 4;
     for (int i = 0; i < 4; i++) {
+      if (i >= octaves) break;
       v += a * valueNoise(p);
       p = rot * p * 2.03;
       a *= 0.5;
@@ -187,13 +192,15 @@ const RAYMARCH_FRAGMENT = /* glsl */ `
     float minR = 100.0;
     int crossings = 0;
 
-    int maxSteps = uQuality < 0.75 ? 72 : 124;
+    int maxSteps = uQuality < 0.65 ? 64 : (uQuality < 0.90 ? 92 : 120);
+    float strideMul = uQuality < 0.65 ? 1.24 : (uQuality < 0.90 ? 1.08 : 1.0);
 
-    for (int i = 0; i < 124; i++) {
+    for (int i = 0; i < 120; i++) {
       if (i >= maxSteps) break;
 
       float r2 = dot(pos, pos);
-      float r = sqrt(r2);
+      float invR = inversesqrt(max(r2, 1e-6));
+      float r = r2 * invR;
       minR = min(minR, r);
 
       if (r <= RS * 1.02) {
@@ -206,12 +213,13 @@ const RAYMARCH_FRAGMENT = /* glsl */ `
       }
 
       // Adaptive step: fine resolution near photon sphere (1.5 * RS = 1.02), fast stride in outer space
-      float dt = clamp((r - RS * 0.62) * 0.155, 0.038, 0.48);
+      float dt = clamp((r - RS * 0.62) * 0.155 * strideMul, 0.038, 0.52);
       if (abs(pos.y) < 0.55 && r > RS * 1.65 && r < R_OUTER + 1.0) {
-        dt = min(dt, 0.18);
+        dt = min(dt, 0.19 * strideMul);
       }
 
-      vec3 accel = -1.5 * RS * h2 * pos / (r2 * r2 * r);
+      float invR5 = (invR * invR * invR) / max(r2, 1e-6);
+      vec3 accel = -1.5 * RS * h2 * pos * invR5;
       vec3 nextVel = normalize(vel + accel * dt);
       vec3 nextPos = pos + 0.5 * (vel + nextVel) * dt;
 
@@ -283,7 +291,9 @@ export function BlackHoleCore({
   visibleWeight,
   paused,
   lowPower,
+  shaderQuality,
   glowIntensity,
+  activityBus,
 }: BlackHoleCoreProps) {
   const { camera } = useThree();
   const groupRef = useRef<THREE.Group>(null);
@@ -298,23 +308,39 @@ export function BlackHoleCore({
       uTime: { value: 0 },
       uOpacity: { value: visibleWeight },
       uGlow: { value: glowIntensity },
-      uQuality: { value: lowPower ? 0.55 : 1.0 },
+      uQuality: { value: shaderQuality },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
-  const volumeGeo = useMemo(() => new THREE.SphereGeometry(14.6, 48, 48), []);
-  useEffect(() => () => volumeGeo.dispose(), [volumeGeo]);
+  // Analytically raymarched bounding sphere: 24x24 (1,152 tris) is visually identical to 48x48 (4,608 tris)
+  const volumeGeo = useMemo(() => new THREE.SphereGeometry(14.6, 24, 24), []);
+  useEffect(
+    () => () => {
+      volumeGeo.dispose();
+      matRef.current?.dispose();
+    },
+    [volumeGeo]
+  );
 
   useFrame((_, delta) => {
-    weightRef.current = THREE.MathUtils.damp(
+    const safeDelta = Math.min(delta, 0.12);
+    const nextWeight = THREE.MathUtils.damp(
       weightRef.current,
       visibleWeight,
-      6.5,
-      delta
+      7.0,
+      safeDelta
     );
+    const snapped = Math.abs(visibleWeight - nextWeight) < 0.004;
+    weightRef.current = snapped ? visibleWeight : nextWeight;
     const w = weightRef.current;
+
+    if (!snapped) {
+      activityBus.notifyModeFading(true);
+    } else if (visibleWeight > 0) {
+      activityBus.notifyModeFading(false);
+    }
 
     const grp = groupRef.current;
     if (!grp) return;
@@ -323,7 +349,7 @@ export function BlackHoleCore({
     if (w <= 0.005) return;
 
     if (!paused) {
-      clockRef.current += Math.min(delta, 0.05);
+      clockRef.current += safeDelta;
     }
 
     grp.updateWorldMatrix(true, false);
@@ -336,7 +362,7 @@ export function BlackHoleCore({
       mat.uniforms.uTime.value = clockRef.current;
       mat.uniforms.uOpacity.value = w;
       mat.uniforms.uGlow.value = lowPower ? glowIntensity * 0.85 : glowIntensity;
-      mat.uniforms.uQuality.value = lowPower ? 0.55 : 1.0;
+      mat.uniforms.uQuality.value = shaderQuality;
     }
   });
 

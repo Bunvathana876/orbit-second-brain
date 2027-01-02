@@ -8,9 +8,37 @@ import { DEFAULT_PREFERENCES } from "@/lib/vault/repository";
 import {
   DatasetScale,
   GalaxyPreset,
+  PerformanceProfile,
   SceneCameraPreset,
   TopFolder,
 } from "@/types/orbit";
+
+const PERFORMANCE_PROFILES: {
+  id: PerformanceProfile;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    id: "eco",
+    label: "Eco",
+    hint: "Coolest Mac & battery · 10–30 FPS · 0 FPS static",
+  },
+  {
+    id: "balanced",
+    label: "Balanced",
+    hint: "Default · 12–60 FPS · adaptive idle · 0 FPS static",
+  },
+  {
+    id: "performance",
+    label: "Perf",
+    hint: "Maximum detail · up to 60 FPS · 0 FPS static",
+  },
+  {
+    id: "auto",
+    label: "Auto",
+    hint: "Adapts automatically with frame-time hysteresis",
+  },
+];
 
 const CAMERA_PRESETS: { id: SceneCameraPreset; label: string }[] = [
   { id: "tilted", label: "Tilted" },
@@ -91,6 +119,8 @@ export function CustomizePanel() {
                 labelDensity: DEFAULT_PREFERENCES.labelDensity,
                 autoOrbit: DEFAULT_PREFERENCES.autoOrbit,
                 lowPowerMode: DEFAULT_PREFERENCES.lowPowerMode,
+                performanceProfile: DEFAULT_PREFERENCES.performanceProfile,
+                showPerfMonitor: DEFAULT_PREFERENCES.showPerfMonitor,
                 showOrbitalGuides: DEFAULT_PREFERENCES.showOrbitalGuides,
                 showOrphans: DEFAULT_PREFERENCES.showOrphans,
                 showUnresolved: DEFAULT_PREFERENCES.showUnresolved,
@@ -173,24 +203,50 @@ export function CustomizePanel() {
             />
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between">
-            <div>
-              <span className="block text-orbit-secondary">
-                Low-power mode (M1 Pro Eco)
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[12px] text-orbit-secondary">
+                Performance profile
               </span>
-              <span className="block text-[10.5px] text-orbit-muted">
-                Reduces raymarch steps, star dust & DPR
+              <span className="font-mono text-[10.5px] capitalize text-orbit-muted">
+                {preferences.performanceProfile}
               </span>
             </div>
-            <input
-              type="checkbox"
-              checked={preferences.lowPowerMode}
-              onChange={(e) =>
-                updatePreferences({ lowPowerMode: e.target.checked })
+            <div
+              role="radiogroup"
+              aria-label="Performance profile"
+              className="grid grid-cols-4 gap-1 rounded-xl border border-orbit-border/80 bg-orbit-elevated/80 p-1"
+            >
+              {PERFORMANCE_PROFILES.map((prof) => {
+                const active = preferences.performanceProfile === prof.id;
+                return (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() =>
+                      updatePreferences({ performanceProfile: prof.id })
+                    }
+                    className={`h-7 rounded-lg py-0.5 text-[11px] transition-colors ${
+                      active
+                        ? "bg-orbit-hover font-medium text-orbit-text ring-1 ring-orbit-nav/55"
+                        : "text-orbit-muted hover:text-orbit-text"
+                    }`}
+                  >
+                    {prof.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="mt-1 block text-[10.5px] text-orbit-muted">
+              {
+                PERFORMANCE_PROFILES.find(
+                  (p) => p.id === preferences.performanceProfile
+                )?.hint
               }
-              className="h-4 w-4 rounded accent-orbit-accent"
-            />
-          </label>
+            </span>
+          </div>
 
           <div>
             <span className="mb-1.5 block text-[12px] text-orbit-secondary">
@@ -430,6 +486,20 @@ export function CustomizePanel() {
               </button>
             ))}
           </div>
+
+          <label className="mt-2.5 flex cursor-pointer items-center justify-between">
+            <span className="text-[11.5px] text-orbit-muted">
+              Performance monitor (dev)
+            </span>
+            <input
+              type="checkbox"
+              checked={preferences.showPerfMonitor}
+              onChange={(e) =>
+                updatePreferences({ showPerfMonitor: e.target.checked })
+              }
+              className="h-3.5 w-3.5 rounded accent-orbit-accent"
+            />
+          </label>
         </div>
       </div>
     </aside>

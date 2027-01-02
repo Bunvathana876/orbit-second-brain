@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useOrbit } from "@/context/OrbitContext";
@@ -9,31 +9,28 @@ import { CosmicDustField } from "@/components/three/CosmicDustField";
 import { NoteConstellations } from "@/components/three/NoteConstellations";
 import { CameraRig, DEFAULT_CAMERA_BY_MODE } from "@/components/three/CameraRig";
 import {
+  createSceneActivityBus,
+  RenderScheduler,
+  SceneActivityBus,
+} from "@/components/three/RenderScheduler";
+import {
   ClusterAnchor,
   computeSpatialLayout,
   SpatialLayoutResult,
   Vec3Tuple,
 } from "@/lib/spatial/layouts";
+import {
+  QUALITY_PRESETS,
+  resolveDprForMode,
+} from "@/lib/spatial/performance";
 import { folderColor } from "@/lib/markdown/parser";
-import { IndexedNote, MapMode, TopFolder, UnresolvedNode } from "@/types/orbit";
-
-function FpsSampler({ onSample }: { onSample: (fps: number) => void }) {
-  const framesRef = useRef(0);
-  const elapsedRef = useRef(0);
-
-  useFrame((_, delta) => {
-    framesRef.current += 1;
-    elapsedRef.current += delta;
-    if (elapsedRef.current >= 0.75) {
-      const measured = Math.round(framesRef.current / elapsedRef.current);
-      onSample(Math.min(120, Math.max(1, measured)));
-      framesRef.current = 0;
-      elapsedRef.current = 0;
-    }
-  });
-
-  return null;
-}
+import {
+  EffectiveQualityTier,
+  IndexedNote,
+  MapMode,
+  TopFolder,
+  UnresolvedNode,
+} from "@/types/orbit";
 
 interface Box2D {
   l: number;
@@ -106,6 +103,8 @@ function LabelProjectionSync({
   labelDensity,
   totalNoteCount,
   safeInsets,
+  activityBus,
+  projectionRevisionKey,
 }: {
   mapMode: MapMode;
   clusters: ClusterAnchor[];
@@ -132,11 +131,40 @@ function LabelProjectionSync({
   labelDensity: "minimal" | "smart" | "all";
   totalNoteCount: number;
   safeInsets: { left: number; right: number; top: number; bottom: number };
+  activityBus: SceneActivityBus;
+  projectionRevisionKey: string;
 }) {
   const { camera, size } = useThree();
   const scratchVec = useMemo(() => new THREE.Vector3(), []);
+  const vpMatrixScratch = useMemo(() => new THREE.Matrix4(), []);
+  const lastVpElementsRef = useRef<Float32Array>(new Float32Array(16));
+  const lastProjectionKeyRef = useRef("");
 
   useFrame(() => {
+    camera.updateMatrixWorld();
+    vpMatrixScratch.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse
+    );
+    const curElems = vpMatrixScratch.elements;
+    const prevElems = lastVpElementsRef.current;
+    let matrixChanged = false;
+    for (let i = 0; i < 16; i++) {
+      if (Math.abs(curElems[i] - prevElems[i]) > 1e-5) {
+        matrixChanged = true;
+        break;
+      }
+    }
+    const projKey = `${projectionRevisionKey}:${size.width}x${size.height}`;
+    if (
+      !matrixChanged &&
+      !activityBus.layoutMoving &&
+      projKey === lastProjectionKeyRef.current
+    ) {
+      return;
+    }
+    for (let i = 0; i < 16; i++) prevElems[i] = curElems[i];
+    lastProjectionKeyRef.current = projKey;
     const halfW = size.width / 2;
     const halfH = size.height / 2;
     const placed: Box2D[] = [];
@@ -411,7 +439,11 @@ function LabelProjectionSync({
   return null;
 }
 
-export function UniverseCanvas({ covered }: { covered: boolean }) {
+export const UniverseCanvas = React.memo(function UniverseCanvas({
+  covered,
+}: {
+  covered: boolean;
+}) {
   const {
     visibleNotes,
     index,
@@ -427,6 +459,7 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
     controlsHidden,
     drawerOpen,
     isTabHidden,
+    prefersReducedMotion,
     effectiveMotionPaused,
     liveCameraPoseRef,
     focusTransitionSeq,
@@ -439,8 +472,16 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
     openNoteInDrawer,
     selectFolder,
     focusNote,
-    reportFps,
   } = useOrbit();
+
+  const [autoTier, setAutoTier] = useState<EffectiveQualityTier>("balanced");
+  const effectiveTier: EffectiveQualityTier =
+    preferences.performanceProfile === "auto"
+      ? autoTier
+      : preferences.performanceProfile;
+  const qualityConfig = QUALITY_PRESETS[effectiveTier];
+  const isEcoTier = effectiveTier === "eco";
+  const activityBus = useMemo(() => createSceneActivityBus(), []);
 
   const currentPosMapRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const clusterElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -579,9 +620,7 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
     visibleNotes.length,
   ]);
 
-  const dprRange: [number, number] = preferences.lowPowerMode
-    ? [1, 1]
-    : [1, preferences.mapMode === "black-hole" ? 1.35 : 1.75];
+  const dprRange = resolveDprForMode(qualityConfig, preferences.mapMode);
 
   const showClusters =
     preferences.mapMode === "black-hole" || preferences.mapMode === "galaxy";
@@ -603,6 +642,11 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
     [controlsHidden, inspectorVisible, navigatorVisible]
   );
 
+  const isHiddenOrCovered =
+    preferences.listViewFallback || isTabHidden || covered;
+
+  const sceneRevisionKey = `${preferences.mapMode}:${preferences.galaxyPreset}:${effectiveTier}:${preferences.glowIntensity}:${preferences.dustDensity}:${preferences.labelDensity}:${preferences.showOrbitalGuides}:${preferences.showUnresolved}:${preferences.showOrphans}:${selectedNoteId ?? ""}:${selectedFolder ?? ""}:${hoveredNoteId ?? ""}:${focusedAnchorId ?? ""}:${focusedFolder ?? ""}:${visibleNotes.length}:${index.totalRealLinks}:${safeInsets.left}:${safeInsets.right}:${safeInsets.top}:${safeInsets.bottom}:${covered ? 1 : 0}`;
+
   return (
     <div
       className="relative h-full w-full overflow-hidden bg-orbit-void"
@@ -612,18 +656,12 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
       }}
     >
       <Canvas
-        frameloop={
-          preferences.listViewFallback || isTabHidden || covered
-            ? "never"
-            : "always"
-        }
+        frameloop={isHiddenOrCovered ? "never" : "demand"}
         dpr={dprRange}
         camera={{ position: initialPosition.current, fov: 44, near: 0.1, far: 240 }}
         gl={{
-          antialias: !preferences.lowPowerMode,
-          powerPreference: preferences.lowPowerMode
-            ? "low-power"
-            : "high-performance",
+          antialias: qualityConfig.antialias,
+          powerPreference: qualityConfig.powerPreference,
           alpha: false,
         }}
         onPointerMissed={(e) => {
@@ -639,22 +677,27 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
         }}
       >
         <color attach="background" args={["#03060B"]} />
-        <FpsSampler onSample={reportFps} />
 
         <CosmicDustField
           mapMode={preferences.mapMode}
           galaxyPreset={preferences.galaxyPreset}
           dustDensity={preferences.dustDensity}
           realNoteCount={visibleNotes.length}
-          lowPower={preferences.lowPowerMode}
+          lowPower={isEcoTier}
+          shaderQuality={qualityConfig.shaderQuality}
+          skyStarCount={qualityConfig.skyStarCount}
+          milkyWayStarCount={qualityConfig.milkyWayStarCount}
           paused={effectiveMotionPaused}
+          activityBus={activityBus}
         />
 
         <BlackHoleCore
           visibleWeight={preferences.mapMode === "black-hole" ? 1 : 0}
           paused={effectiveMotionPaused}
-          lowPower={preferences.lowPowerMode}
+          lowPower={isEcoTier}
+          shaderQuality={qualityConfig.shaderQuality}
           glowIntensity={preferences.glowIntensity}
+          activityBus={activityBus}
         />
 
         <NoteConstellations
@@ -677,7 +720,8 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
           directNeighborIds={directNeighborIds}
           focusedNeighborIds={focusedNeighborIds}
           glowIntensity={preferences.glowIntensity}
-          lowPower={preferences.lowPowerMode}
+          lowPower={isEcoTier}
+          activityBus={activityBus}
           onHoverNote={setHoveredNoteId}
           onSelectNote={(id) => selectStar(id)}
           onFocusOrDoubleClickNote={(id) => focusNote(id)}
@@ -707,13 +751,15 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
           labelDensity={preferences.labelDensity}
           totalNoteCount={visibleNotes.length}
           safeInsets={safeInsets}
+          activityBus={activityBus}
+          projectionRevisionKey={sceneRevisionKey}
         />
 
         <CameraRig
           mapMode={preferences.mapMode}
           autoOrbit={preferences.autoOrbit}
           paused={effectiveMotionPaused}
-          lowPower={preferences.lowPowerMode}
+          lowPower={isEcoTier}
           inspectorOpen={inspectorVisible}
           navigatorVisible={navigatorVisible}
           focusTargetPosition={focusTargetInfo.pos}
@@ -724,6 +770,21 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
           cameraPresetSignal={cameraPresetSignal}
           restorePoseSignal={restorePoseSignal}
           liveCameraPoseRef={liveCameraPoseRef}
+          activityBus={activityBus}
+        />
+
+        <RenderScheduler
+          bus={activityBus}
+          profile={preferences.performanceProfile}
+          effectiveTier={effectiveTier}
+          onAutoTierChange={setAutoTier}
+          mapMode={preferences.mapMode}
+          paused={effectiveMotionPaused}
+          prefersReducedMotion={prefersReducedMotion}
+          isHiddenOrCovered={isHiddenOrCovered}
+          drawerOpen={drawerOpen}
+          hasPulsingSelection={Boolean(selectedNoteId || focusedAnchorId)}
+          sceneRevisionKey={sceneRevisionKey}
         />
       </Canvas>
 
@@ -822,4 +883,4 @@ export function UniverseCanvas({ covered }: { covered: boolean }) {
       </div>
     </div>
   );
-}
+});

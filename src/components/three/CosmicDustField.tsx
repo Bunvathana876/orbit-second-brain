@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { GalaxyPreset, MapMode } from "@/types/orbit";
+import type { SceneActivityBus } from "@/components/three/RenderScheduler";
 
 interface CosmicDustFieldProps {
   mapMode: MapMode;
@@ -11,7 +12,11 @@ interface CosmicDustFieldProps {
   dustDensity: number;
   realNoteCount: number;
   lowPower: boolean;
+  shaderQuality: number;
+  skyStarCount: number;
+  milkyWayStarCount: number;
   paused: boolean;
+  activityBus: SceneActivityBus;
 }
 
 /** Shared galactic plane tilt (must match computeGalaxyLayout tilt so real notes sit inside the arms) */
@@ -76,6 +81,7 @@ const NEBULA_PLANE_FRAGMENT = /* glsl */ `
 
   uniform float uOpacity;
   uniform float uTime;
+  uniform float uQuality;
   varying vec2 vPlane;
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
@@ -99,7 +105,9 @@ const NEBULA_PLANE_FRAGMENT = /* glsl */ `
     float v = 0.0;
     float a = 0.5;
     mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+    int octaves = uQuality < 0.72 ? 3 : 4;
     for (int i = 0; i < 4; i++) {
+      if (i >= octaves) break;
       v += a * noise(p);
       p = rot * p * 2.05;
       a *= 0.5;
@@ -225,7 +233,11 @@ export function CosmicDustField({
   dustDensity,
   realNoteCount,
   lowPower,
+  shaderQuality,
+  skyStarCount,
+  milkyWayStarCount,
   paused,
+  activityBus,
 }: CosmicDustFieldProps) {
   const { camera, gl } = useThree();
   const skyRef = useRef<THREE.Points>(null);
@@ -238,7 +250,7 @@ export function CosmicDustField({
   const galaxyWeightRef = useRef(mapMode === "galaxy" ? 1 : 0);
   const clockRef = useRef(0);
 
-  // Progressive scale factor for large vaults (Section 4: reduce decorative detail at 10,000 notes)
+  // Progressive scale factor for large vaults (reduce decorative detail at 10,000 notes)
   const scaleReduction =
     realNoteCount >= 9000
       ? 0.14
@@ -270,7 +282,9 @@ export function CosmicDustField({
     () => ({
       uOpacity: { value: 0 },
       uTime: { value: 0 },
+      uQuality: { value: shaderQuality },
     }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
@@ -284,7 +298,7 @@ export function CosmicDustField({
 
   // 1. Deep-space celestial sphere (subtle realistic stars behind all 3 modes)
   const skyGeometry = useMemo(() => {
-    const count = lowPower ? 1000 : 5200;
+    const count = Math.max(400, skyStarCount);
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
@@ -330,12 +344,14 @@ export function CosmicDustField({
     geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
     return geo;
-  }, [lowPower]);
+  }, [skyStarCount]);
 
   // 2. 3D Volumetric Milky Way Barred-Spiral Star Distribution
+  // Only allocated & resident on GPU while in Galaxy mode (frees ~350KB+ VRAM in Black Hole & Graph modes)
+  const isGalaxyMode = mapMode === "galaxy";
   const milkyWayGeometry = useMemo(() => {
-    const baseCount = lowPower ? 2400 : 13200;
-    const count = Math.max(400, Math.round(baseCount * scaleReduction));
+    if (!isGalaxyMode) return null;
+    const count = Math.max(400, Math.round(milkyWayStarCount * scaleReduction));
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
@@ -459,14 +475,29 @@ export function CosmicDustField({
     geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute("aAlpha", new THREE.BufferAttribute(alphas, 1));
     return geo;
-  }, [lowPower, scaleReduction]);
+  }, [isGalaxyMode, milkyWayStarCount, scaleReduction]);
 
+  const bulgePlaneGeo = useMemo(
+    () => (isGalaxyMode ? new THREE.PlaneGeometry(22, 13) : null),
+    [isGalaxyMode]
+  );
+  const nebulaPlaneGeo = useMemo(
+    () => (isGalaxyMode ? new THREE.PlaneGeometry(32, 32) : null),
+    [isGalaxyMode]
+  );
+
+  useEffect(() => () => skyGeometry.dispose(), [skyGeometry]);
+  useEffect(() => () => milkyWayGeometry?.dispose(), [milkyWayGeometry]);
+  useEffect(() => () => bulgePlaneGeo?.dispose(), [bulgePlaneGeo]);
+  useEffect(() => () => nebulaPlaneGeo?.dispose(), [nebulaPlaneGeo]);
   useEffect(
     () => () => {
-      skyGeometry.dispose();
-      milkyWayGeometry.dispose();
+      skyMatRef.current?.dispose();
+      bulgeMatRef.current?.dispose();
+      nebulaMatRef.current?.dispose();
+      galaxyStarMatRef.current?.dispose();
     },
-    [skyGeometry, milkyWayGeometry]
+    []
   );
 
   const planeNormalScratch = useMemo(() => new THREE.Vector3(0, 1, 0), []);
@@ -477,10 +508,13 @@ export function CosmicDustField({
   const quatScratch = useMemo(() => new THREE.Quaternion(), []);
 
   useFrame((_, delta) => {
+    const safeDelta = Math.min(delta, 0.12);
     const pr = gl.getPixelRatio();
     if (!paused) {
-      clockRef.current += Math.min(delta, 0.05);
-      if (skyRef.current) skyRef.current.rotation.y += delta * 0.0022;
+      clockRef.current += safeDelta;
+      if (skyRef.current && mapMode !== "graph") {
+        skyRef.current.rotation.y += safeDelta * 0.0022;
+      }
     }
 
     // Quiet background in Graph mode so real relationships read at a glance
@@ -501,12 +535,21 @@ export function CosmicDustField({
         : Math.min(1.2, 1.05 * dustDensity)
       : 0;
 
-    galaxyWeightRef.current = THREE.MathUtils.damp(
+    if (!isGalaxy) {
+      galaxyWeightRef.current = 0;
+      if (mapMode === "graph") activityBus.notifyModeFading(false);
+      return;
+    }
+
+    const nextGalWeight = THREE.MathUtils.damp(
       galaxyWeightRef.current,
       targetGalWeight,
-      5.5,
-      delta
+      6.5,
+      safeDelta
     );
+    const snapped = Math.abs(targetGalWeight - nextGalWeight) < 0.004;
+    galaxyWeightRef.current = snapped ? targetGalWeight : nextGalWeight;
+    activityBus.notifyModeFading(!snapped);
     const gw = galaxyWeightRef.current;
 
     let edgeOnFactor = 0.4;
@@ -561,6 +604,7 @@ export function CosmicDustField({
       nebulaMatRef.current.uniforms.uOpacity.value =
         gw * (galaxyPreset === "minimal" || lowPower ? 0.35 : 0.95);
       nebulaMatRef.current.uniforms.uTime.value = clockRef.current;
+      nebulaMatRef.current.uniforms.uQuality.value = shaderQuality;
     }
     if (bulgeMatRef.current) {
       bulgeMatRef.current.uniforms.uOpacity.value =
@@ -589,62 +633,64 @@ export function CosmicDustField({
         />
       </points>
 
-      {/* Tilted Volumetric Milky Way Barred-Spiral Galaxy */}
-      <group ref={galaxyGroupRef} rotation={GALAXY_TILT_EULER}>
-        {/* 3D Core Bulge & Edge-On Equatorial Dust Rift (NormalBlending placed AFTER stars so dark dust lane occludes core stars!) */}
-        <mesh
-          ref={bulgeBillboardRef}
-          raycast={() => null}
-          renderOrder={2}
-        >
-          <planeGeometry args={[22, 13]} />
-          <shaderMaterial
-            ref={bulgeMatRef}
-            vertexShader={BULGE_HALO_VERTEX}
-            fragmentShader={BULGE_HALO_FRAGMENT}
-            uniforms={bulgeUniforms}
-            transparent
-            depthWrite={false}
-            blending={THREE.NormalBlending}
-          />
-        </mesh>
+      {/* Tilted Volumetric Milky Way Barred-Spiral Galaxy (mounted only in Galaxy mode to free VRAM) */}
+      {isGalaxyMode && milkyWayGeometry && bulgePlaneGeo && nebulaPlaneGeo && (
+        <group ref={galaxyGroupRef} rotation={GALAXY_TILT_EULER}>
+          {/* 3D Core Bulge & Edge-On Equatorial Dust Rift */}
+          <mesh
+            ref={bulgeBillboardRef}
+            geometry={bulgePlaneGeo}
+            raycast={() => null}
+            renderOrder={2}
+          >
+            <shaderMaterial
+              ref={bulgeMatRef}
+              vertexShader={BULGE_HALO_VERTEX}
+              fragmentShader={BULGE_HALO_FRAGMENT}
+              uniforms={bulgeUniforms}
+              transparent
+              depthWrite={false}
+              blending={THREE.NormalBlending}
+            />
+          </mesh>
 
-        {/* Barred-Spiral Nebular Disc & Dark Dust Absorption Lanes */}
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          raycast={() => null}
-          renderOrder={0}
-        >
-          <planeGeometry args={[32, 32]} />
-          <shaderMaterial
-            ref={nebulaMatRef}
-            vertexShader={NEBULA_PLANE_VERTEX}
-            fragmentShader={NEBULA_PLANE_FRAGMENT}
-            uniforms={nebulaUniforms}
-            transparent
-            side={THREE.DoubleSide}
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-          />
-        </mesh>
+          {/* Barred-Spiral Nebular Disc & Dark Dust Absorption Lanes */}
+          <mesh
+            geometry={nebulaPlaneGeo}
+            rotation={[-Math.PI / 2, 0, 0]}
+            raycast={() => null}
+            renderOrder={0}
+          >
+            <shaderMaterial
+              ref={nebulaMatRef}
+              vertexShader={NEBULA_PLANE_VERTEX}
+              fragmentShader={NEBULA_PLANE_FRAGMENT}
+              uniforms={nebulaUniforms}
+              transparent
+              side={THREE.DoubleSide}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
 
-        {/* 13,200 Non-Selectable 3D Galactic Bulge, Spiral Arm & Halo Stars */}
-        <points
-          geometry={milkyWayGeometry}
-          raycast={() => null}
-          renderOrder={1}
-        >
-          <shaderMaterial
-            ref={galaxyStarMatRef}
-            vertexShader={STAR_VERTEX}
-            fragmentShader={STAR_FRAGMENT}
-            uniforms={galaxyStarUniforms}
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-          />
-        </points>
-      </group>
+          {/* Non-Selectable 3D Galactic Bulge, Spiral Arm & Halo Stars */}
+          <points
+            geometry={milkyWayGeometry}
+            raycast={() => null}
+            renderOrder={1}
+          >
+            <shaderMaterial
+              ref={galaxyStarMatRef}
+              vertexShader={STAR_VERTEX}
+              fragmentShader={STAR_FRAGMENT}
+              uniforms={galaxyStarUniforms}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </points>
+        </group>
+      )}
     </group>
   );
 }

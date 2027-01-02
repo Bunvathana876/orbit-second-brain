@@ -13,6 +13,7 @@ import {
 } from "@/types/orbit";
 import { folderColor } from "@/lib/markdown/parser";
 import { OrbitalRingSpec, SpatialLayoutResult } from "@/lib/spatial/layouts";
+import type { SceneActivityBus } from "@/components/three/RenderScheduler";
 
 interface NoteConstellationsProps {
   notes: IndexedNote[];
@@ -35,6 +36,7 @@ interface NoteConstellationsProps {
   glowIntensity: number;
   paused: boolean;
   lowPower: boolean;
+  activityBus: SceneActivityBus;
   onHoverNote: (id: string | null) => void;
   onSelectNote: (id: string | null) => void;
   onFocusOrDoubleClickNote: (id: string) => void;
@@ -215,6 +217,7 @@ export function NoteConstellations({
   glowIntensity,
   paused,
   lowPower,
+  activityBus,
   onHoverNote,
   onSelectNote,
   onFocusOrDoubleClickNote,
@@ -224,6 +227,16 @@ export function NoteConstellations({
   const haloMeshRef = useRef<THREE.InstancedMesh>(null);
   const hitMeshRef = useRef<THREE.InstancedMesh>(null);
   const ringMeshRef = useRef<THREE.InstancedMesh>(null);
+  const ghostMeshRef = useRef<THREE.InstancedMesh>(null);
+
+  const visualDirtyRef = useRef(true);
+  const positionsSettledRef = useRef(false);
+  const pulseClockRef = useRef(0);
+  const lastCamQuatRef = useRef(new THREE.Quaternion(NaN, NaN, NaN, NaN));
+  const lastHaloQuatRef = useRef(new THREE.Quaternion(NaN, NaN, NaN, NaN));
+  const lastCamPosRef = useRef(new THREE.Vector3(NaN, NaN, NaN));
+  const baseScaleCacheRef = useRef<Float32Array>(new Float32Array(0));
+  const ringNoteIndicesRef = useRef<number[]>([]);
 
   // Track pointer movement so a drag orbit NEVER triggers a star click or opens a note
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -376,9 +389,21 @@ export function NoteConstellations({
   }, [maxSegments]);
 
   const reticleGeo = useMemo(() => new THREE.RingGeometry(0.91, 1.0, 48), []);
+  const coreGeo = useMemo(
+    () => new THREE.SphereGeometry(1, notes.length > 1000 ? 8 : 16, notes.length > 1000 ? 6 : 16),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [notes.length > 1000]
+  );
+  const haloGeo = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
+  const hitGeo = useMemo(() => new THREE.SphereGeometry(1, 8, 8), []);
+  const ghostOctaGeo = useMemo(() => new THREE.OctahedronGeometry(0.13, 0), []);
 
   useEffect(() => () => lineBuffers.dispose(), [lineBuffers]);
   useEffect(() => () => reticleGeo.dispose(), [reticleGeo]);
+  useEffect(() => () => coreGeo.dispose(), [coreGeo]);
+  useEffect(() => () => haloGeo.dispose(), [haloGeo]);
+  useEffect(() => () => hitGeo.dispose(), [hitGeo]);
+  useEffect(() => () => ghostOctaGeo.dispose(), [ghostOctaGeo]);
   useEffect(
     () => () => {
       glowTexture?.dispose();
@@ -387,7 +412,78 @@ export function NoteConstellations({
     [glowTexture]
   );
 
-  useFrame(({ clock }, delta) => {
+  // Mark visuals dirty whenever inputs change so useFrame performs full matrix/color upload only when needed
+  useEffect(() => {
+    visualDirtyRef.current = true;
+    positionsSettledRef.current = false;
+    activityBus.requestFrames(2, false);
+  }, [
+    activityBus,
+    notes,
+    activeEdges,
+    targetLayout,
+    selectedNoteId,
+    selectedFolder,
+    hoveredNoteId,
+    focusedAnchorId,
+    focusedFolder,
+    directNeighborIds,
+    focusedNeighborIds,
+    favorites,
+    mapMode,
+    galaxyPreset,
+    glowIntensity,
+    lowPower,
+  ]);
+
+  const visibleUnresolved = useMemo(() => {
+    if (!showUnresolved || notes.length > 100) return [];
+    return unresolvedNodes.filter((u) =>
+      u.referencedByIds.some((id) => starColors.has(id))
+    );
+  }, [notes.length, showUnresolved, unresolvedNodes, starColors]);
+
+  // Batched unresolved ghost connector lines (1 draw call + 1 geometry for all ghosts)
+  const ghostLinesGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    if (mapMode !== "graph" || visibleUnresolved.length === 0) return geo;
+    const pts = new Float32Array(visibleUnresolved.length * 6);
+    for (let i = 0; i < visibleUnresolved.length; i++) {
+      const ghost = visibleUnresolved[i];
+      const gPos = targetLayout.unresolvedPositions[ghost.id] ?? [0, -5, 0];
+      const refPos = targetLayout.notePositions[ghost.referencedByIds[0]] ?? gPos;
+      const b = i * 6;
+      pts[b] = refPos[0];
+      pts[b + 1] = refPos[1];
+      pts[b + 2] = refPos[2];
+      pts[b + 3] = gPos[0];
+      pts[b + 4] = gPos[1];
+      pts[b + 5] = gPos[2];
+    }
+    geo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+    return geo;
+  }, [mapMode, targetLayout.notePositions, targetLayout.unresolvedPositions, visibleUnresolved]);
+
+  useEffect(() => () => ghostLinesGeo.dispose(), [ghostLinesGeo]);
+
+  // Update batched ghost octahedron instanced mesh only when unresolved list or layout changes
+  useEffect(() => {
+    const mesh = ghostMeshRef.current;
+    if (!mesh || mapMode !== "graph") return;
+    const n = visibleUnresolved.length;
+    mesh.count = n;
+    for (let i = 0; i < n; i++) {
+      const gPos = targetLayout.unresolvedPositions[visibleUnresolved[i].id] ?? [0, -5, 0];
+      dummy.position.set(gPos[0], gPos[1], gPos[2]);
+      dummy.quaternion.identity();
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (n > 0) mesh.instanceMatrix.needsUpdate = true;
+  }, [dummy, mapMode, targetLayout.unresolvedPositions, visibleUnresolved]);
+
+  useFrame((_, delta) => {
     const count = notes.length;
     const coreMesh = coreMeshRef.current;
     const haloMesh = haloMeshRef.current;
@@ -395,12 +491,163 @@ export function NoteConstellations({
     const ringMesh = ringMeshRef.current;
     if (!coreMesh || !hitMesh) return;
 
-    coreMesh.count = hitMesh.count = count;
-    if (haloMesh) haloMesh.count = count;
+    const safeDelta = Math.min(delta, 0.12);
+    if (!paused) {
+      pulseClockRef.current += safeDelta;
+    }
 
     const posMap = currentPosMapRef.current;
-    const pulseTime = clock.elapsedTime;
+    const pulseTime = pulseClockRef.current;
     const activeInspectId = hoveredNoteId ?? selectedNoteId ?? focusedAnchorId;
+
+    const camQuatChanged =
+      Math.abs(camera.quaternion.x - lastCamQuatRef.current.x) > 1e-5 ||
+      Math.abs(camera.quaternion.y - lastCamQuatRef.current.y) > 1e-5 ||
+      Math.abs(camera.quaternion.z - lastCamQuatRef.current.z) > 1e-5 ||
+      Math.abs(camera.quaternion.w - lastCamQuatRef.current.w) > 1e-5;
+    const camPosChanged =
+      camera.position.distanceToSquared(lastCamPosRef.current) > 1e-5;
+    const hasPulse = Boolean((selectedNoteId || focusedAnchorId) && !lowPower && !paused);
+
+    // Step 1: Damp note positions only while layout is still settling
+    let anyMoved = false;
+    if (!positionsSettledRef.current) {
+      for (let i = 0; i < count; i++) {
+        const note = notes[i];
+        const target = targetLayout.notePositions[note.id] ?? [0, 0, 0];
+        let cur = posMap.get(note.id);
+        if (!cur) {
+          cur = new THREE.Vector3(target[0], target[1], target[2]);
+          posMap.set(note.id, cur);
+          anyMoved = true;
+        } else {
+          const dx = target[0] - cur.x;
+          const dy = target[1] - cur.y;
+          const dz = target[2] - cur.z;
+          if (dx * dx + dy * dy + dz * dz > 1e-6) {
+            cur.x = THREE.MathUtils.damp(cur.x, target[0], 6.5, safeDelta);
+            cur.y = THREE.MathUtils.damp(cur.y, target[1], 6.5, safeDelta);
+            cur.z = THREE.MathUtils.damp(cur.z, target[2], 6.5, safeDelta);
+            anyMoved = true;
+          } else {
+            cur.set(target[0], target[1], target[2]);
+          }
+        }
+      }
+      if (!anyMoved) {
+        positionsSettledRef.current = true;
+      }
+    }
+    activityBus.notifyLayoutMoving(anyMoved);
+
+    const needsFullUpdate = anyMoved || visualDirtyRef.current;
+
+    // Fast path 1: Completely settled and nothing changed -> 0 matrix updates, 0 GPU uploads!
+    if (!needsFullUpdate && !camQuatChanged && !camPosChanged && !hasPulse) {
+      return;
+    }
+
+    // Fast path 2: Settled & camera stationary, ONLY pulsing 1-2 selected/focused stars
+    if (!needsFullUpdate && !camQuatChanged && !camPosChanged && hasPulse) {
+      const pulse = 1 + 0.07 * Math.sin(pulseTime * 2.8);
+      for (let i = 0; i < count; i++) {
+        const note = notes[i];
+        if (note.id !== selectedNoteId && note.id !== focusedAnchorId) continue;
+        const cur = posMap.get(note.id);
+        if (!cur) continue;
+        const baseScale = baseScaleCacheRef.current[i] || 0.08;
+        dummy.position.copy(cur);
+        dummy.quaternion.identity();
+        dummy.scale.setScalar(baseScale * 1.9 * pulse);
+        dummy.updateMatrix();
+        coreMesh.setMatrixAt(i, dummy.matrix);
+        coreMesh.instanceMatrix.needsUpdate = true;
+      }
+      return;
+    }
+
+    // Fast path 3: Settled & visuals unchanged, ONLY camera rotated -> refresh billboards only when angle shifts
+    if (!needsFullUpdate && (camQuatChanged || camPosChanged)) {
+      lastCamQuatRef.current.copy(camera.quaternion);
+      lastCamPosRef.current.copy(camera.position);
+
+      const haloAngleThreshold = count > 1000 ? 0.035 : 0.002;
+      const haloNeedsOrient =
+        Number.isNaN(lastHaloQuatRef.current.x) ||
+        camera.quaternion.angleTo(lastHaloQuatRef.current) > haloAngleThreshold;
+
+      if (
+        haloMesh &&
+        haloNeedsOrient &&
+        !(lowPower && !selectedNoteId && !focusedAnchorId && !hoveredNoteId)
+      ) {
+        lastHaloQuatRef.current.copy(camera.quaternion);
+        const scales = baseScaleCacheRef.current;
+        for (let i = 0; i < count; i++) {
+          const note = notes[i];
+          const cur = posMap.get(note.id);
+          if (!cur) continue;
+          const haloScale = scales[count + i];
+          if (haloScale <= 0.002) continue;
+          dummy.position.copy(cur);
+          dummy.quaternion.copy(camera.quaternion);
+          dummy.scale.setScalar(haloScale);
+          dummy.updateMatrix();
+          haloMesh.setMatrixAt(i, dummy.matrix);
+        }
+        haloMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      if (ringMesh && ringNoteIndicesRef.current.length > 0) {
+        const ringIndices = ringNoteIndicesRef.current;
+        const scales = baseScaleCacheRef.current;
+        for (let r = 0; r < ringIndices.length; r++) {
+          const i = ringIndices[r];
+          const note = notes[i];
+          const cur = posMap.get(note.id);
+          if (!cur) continue;
+          dummy.position.copy(cur);
+          dummy.quaternion.copy(camera.quaternion);
+          dummy.scale.setScalar(scales[count * 2 + i] || 0.3);
+          dummy.updateMatrix();
+          ringMesh.setMatrixAt(r, dummy.matrix);
+        }
+        ringMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      if (hasPulse) {
+        const pulse = 1 + 0.07 * Math.sin(pulseTime * 2.8);
+        for (let i = 0; i < count; i++) {
+          const note = notes[i];
+          if (note.id !== selectedNoteId && note.id !== focusedAnchorId) continue;
+          const cur = posMap.get(note.id);
+          if (!cur) continue;
+          const baseScale = baseScaleCacheRef.current[i] || 0.08;
+          dummy.position.copy(cur);
+          dummy.quaternion.identity();
+          dummy.scale.setScalar(baseScale * 1.9 * pulse);
+          dummy.updateMatrix();
+          coreMesh.setMatrixAt(i, dummy.matrix);
+          coreMesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+      return;
+    }
+
+    // Full update path (runs only during transitions or when notes/selection/appearance changed)
+    visualDirtyRef.current = false;
+    lastCamQuatRef.current.copy(camera.quaternion);
+    lastHaloQuatRef.current.copy(camera.quaternion);
+    lastCamPosRef.current.copy(camera.position);
+
+    if (baseScaleCacheRef.current.length < count * 3) {
+      baseScaleCacheRef.current = new Float32Array(Math.max(1, count * 3));
+    }
+    const scaleCache = baseScaleCacheRef.current;
+    ringNoteIndicesRef.current.length = 0;
+
+    coreMesh.count = hitMesh.count = count;
+    if (haloMesh) haloMesh.count = count;
 
     let ringInstanceCount = 0;
 
@@ -411,10 +658,6 @@ export function NoteConstellations({
       if (!cur) {
         cur = new THREE.Vector3(target[0], target[1], target[2]);
         posMap.set(note.id, cur);
-      } else {
-        cur.x = THREE.MathUtils.damp(cur.x, target[0], 6.0, delta);
-        cur.y = THREE.MathUtils.damp(cur.y, target[1], 6.0, delta);
-        cur.z = THREE.MathUtils.damp(cur.z, target[2], 6.0, delta);
       }
 
       const isSelected = note.id === selectedNoteId;
@@ -432,6 +675,7 @@ export function NoteConstellations({
         (mapMode === "galaxy" ? 0.064 : 0.074) +
         Math.min(0.055, note.degree * 0.009) +
         (isFav ? 0.012 : 0);
+      scaleCache[i] = baseScale;
 
       const pulse =
         (isSelected || isFocusedCenter) && !lowPower && !paused
@@ -487,6 +731,7 @@ export function NoteConstellations({
                       ? 1.8
                       : 6.8) *
               glowIntensity;
+        scaleCache[count + i] = haloScale;
         dummy.scale.setScalar(haloScale);
         dummy.updateMatrix();
         haloMesh.setMatrixAt(i, dummy.matrix);
@@ -514,6 +759,8 @@ export function NoteConstellations({
             : isHovered
               ? Math.max(0.28, baseScale * 3.5)
               : Math.max(0.23, baseScale * 2.85);
+        scaleCache[count * 2 + i] = ringRadius;
+        ringNoteIndicesRef.current.push(i);
         dummy.scale.setScalar(ringRadius);
         dummy.updateMatrix();
         ringMesh.setMatrixAt(ringInstanceCount, dummy.matrix);
@@ -699,13 +946,6 @@ export function NoteConstellations({
     }
   };
 
-  const visibleUnresolved = useMemo(() => {
-    if (!showUnresolved || notes.length > 100) return [];
-    return unresolvedNodes.filter((u) =>
-      u.referencedByIds.some((id) => starColors.has(id))
-    );
-  }, [notes.length, showUnresolved, unresolvedNodes, starColors]);
-
   return (
     <group>
       {/* Muted Orbital Paths & Solar-System Guides */}
@@ -735,11 +975,10 @@ export function NoteConstellations({
       <instancedMesh
         key={`cores-${notes.length}`}
         ref={coreMeshRef}
-        args={[undefined, undefined, Math.max(1, notes.length)]}
+        args={[coreGeo, undefined, Math.max(1, notes.length)]}
         raycast={() => null}
         renderOrder={4}
       >
-        <sphereGeometry args={notes.length > 1000 ? [1, 8, 6] : [1, 16, 16]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
 
@@ -747,11 +986,10 @@ export function NoteConstellations({
       <instancedMesh
         key={`halos-${notes.length}`}
         ref={haloMeshRef}
-        args={[undefined, undefined, Math.max(1, notes.length)]}
+        args={[haloGeo, undefined, Math.max(1, notes.length)]}
         raycast={() => null}
         renderOrder={3}
       >
-        <planeGeometry args={[1, 1]} />
         <meshBasicMaterial
           map={glowTexture ?? undefined}
           transparent
@@ -783,52 +1021,36 @@ export function NoteConstellations({
       <instancedMesh
         key={`hits-${notes.length}`}
         ref={hitMeshRef}
-        args={[undefined, undefined, Math.max(1, notes.length)]}
+        args={[hitGeo, undefined, Math.max(1, notes.length)]}
         onPointerMove={handlePointerMove}
         onPointerOut={handlePointerOut}
         onClick={handleClick}
       >
-        <sphereGeometry args={[1, 8, 8]} />
         <meshBasicMaterial visible={false} />
       </instancedMesh>
 
-      {/* Unresolved Missing WikiLink Ghost Wireframes (in Graph mode) */}
-      {mapMode === "graph" &&
-        visibleUnresolved.map((ghost) => {
-          const gPos = targetLayout.unresolvedPositions[ghost.id] ?? [0, -5, 0];
-          const refPos =
-            targetLayout.notePositions[ghost.referencedByIds[0]] ?? gPos;
-          return (
-            <group key={ghost.id}>
-              <GhostLine from={refPos} to={gPos} />
-              <mesh position={gPos} raycast={() => null}>
-                <octahedronGeometry args={[0.13, 0]} />
-                <meshBasicMaterial
-                  color="#F595B4"
-                  wireframe
-                  transparent
-                  opacity={0.72}
-                />
-              </mesh>
-            </group>
-          );
-        })}
+      {/* Batched Unresolved Missing WikiLink Ghost Wireframes & Connectors (2 draw calls total) */}
+      {mapMode === "graph" && visibleUnresolved.length > 0 && (
+        <group>
+          <lineSegments geometry={ghostLinesGeo} raycast={() => null}>
+            <lineBasicMaterial color="#F595B4" transparent opacity={0.3} />
+          </lineSegments>
+          <instancedMesh
+            key={`ghosts-${visibleUnresolved.length}`}
+            ref={ghostMeshRef}
+            args={[ghostOctaGeo, undefined, visibleUnresolved.length]}
+            frustumCulled={false}
+            raycast={() => null}
+          >
+            <meshBasicMaterial
+              color="#F595B4"
+              wireframe
+              transparent
+              opacity={0.72}
+            />
+          </instancedMesh>
+        </group>
+      )}
     </group>
-  );
-}
-
-function GhostLine({ from, to }: { from: number[]; to: number[] }) {
-  const geometry = useMemo(() => {
-    const points = new Float32Array([...from, ...to]);
-    return new THREE.BufferGeometry().setAttribute(
-      "position",
-      new THREE.BufferAttribute(points, 3)
-    );
-  }, [from, to]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  return (
-    <lineSegments geometry={geometry} raycast={() => null}>
-      <lineBasicMaterial color="#F595B4" transparent opacity={0.3} />
-    </lineSegments>
   );
 }

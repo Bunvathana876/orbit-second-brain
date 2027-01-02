@@ -6,11 +6,33 @@ import { useOrbit } from "@/context/OrbitContext";
 import { Sidebar } from "@/components/workspace/Sidebar";
 import { MapHud } from "@/components/workspace/MapHud";
 import { CustomizePanel } from "@/components/workspace/CustomizePanel";
-import { ListViewFallback } from "@/components/workspace/ListViewFallback";
 import { NoteDrawer } from "@/components/editor/NoteDrawer";
 import { GlobalSearchModal } from "@/components/workspace/GlobalSearchModal";
-import { AgentHandoffModal } from "@/components/modals/AgentHandoffModal";
 import { WorkspaceModals } from "@/components/modals/WorkspaceModals";
+
+const ListViewFallback = dynamic(
+  () =>
+    import("@/components/workspace/ListViewFallback").then(
+      (mod) => mod.ListViewFallback
+    ),
+  { ssr: false }
+);
+
+const AgentHandoffModal = dynamic(
+  () =>
+    import("@/components/modals/AgentHandoffModal").then(
+      (mod) => mod.AgentHandoffModal
+    ),
+  { ssr: false }
+);
+
+const PerfMonitor = dynamic(
+  () =>
+    import("@/components/workspace/PerfMonitor").then(
+      (mod) => mod.PerfMonitor
+    ),
+  { ssr: false }
+);
 
 const UniverseCanvas = dynamic(
   () =>
@@ -28,7 +50,7 @@ const UniverseCanvas = dynamic(
 );
 
 export function OrbitWorkspace() {
-  const { preferences, selectedNote, webgl, drawerOpen } = useOrbit();
+  const { preferences, selectedNote, webgl, drawerOpen, agentModalOpen } = useOrbit();
   const [narrow, setNarrow] = useState(false);
 
   useEffect(() => {
@@ -85,6 +107,9 @@ export function OrbitWorkspace() {
         </div>
 
         {preferences.listViewFallback && <ListViewFallback />}
+
+        {/* Optional Developer Performance Monitor (zero overhead when disabled) */}
+        {preferences.showPerfMonitor && <PerfMonitor />}
       </main>
 
       {/* Docked / Full-Width Markdown Reader & Editor */}
@@ -92,7 +117,7 @@ export function OrbitWorkspace() {
 
       {/* Native <dialog> Modals */}
       <GlobalSearchModal />
-      <AgentHandoffModal />
+      {agentModalOpen && <AgentHandoffModal />}
       <WorkspaceModals />
     </div>
   );

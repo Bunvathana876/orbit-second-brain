@@ -18,7 +18,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { useOrbit } from "@/context/OrbitContext";
+import { useEditorDraft, useOrbit } from "@/context/OrbitContext";
 import {
   preserveLineEndings,
   folderColor,
@@ -36,7 +36,6 @@ export function NoteDrawer() {
     selectedNote,
     drawerOpen,
     editorMode,
-    draftContent,
     isDirty,
     activeConflict,
     lastSavedText,
@@ -60,6 +59,7 @@ export function NoteDrawer() {
     openNewNoteModal,
     openAgentModal,
   } = useOrbit();
+  const draftContent = useEditorDraft();
 
   const [choices, setChoices] = React.useState<{ ids: string[]; heading?: string } | null>(null);
   const versions = useRef<HTMLDialogElement>(null);

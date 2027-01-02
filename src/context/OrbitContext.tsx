@@ -9,6 +9,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   AgentId,
@@ -31,6 +32,11 @@ import {
 } from "@/types/orbit";
 import { updateVaultIndex } from "@/lib/markdown/parser";
 import { popViewHistory, pushViewHistory } from "@/lib/spatial/layouts";
+import {
+  migratePerformancePreferences,
+  normalizePerformancePatch,
+  perfTelemetryStore,
+} from "@/lib/spatial/performance";
 import {
   buildDailyNoteTemplate,
   DEFAULT_PREFERENCES,
@@ -255,7 +261,6 @@ interface OrbitContextValue {
   restorePoseSignal: { seq: number; pose: CameraPose | null };
   drawerOpen: boolean;
   editorMode: EditorMode;
-  draftContent: string;
   isDirty: boolean;
   activeConflict: VaultConflict | null;
   lastSavedText?: string;
@@ -338,13 +343,21 @@ interface OrbitContextValue {
   triggerZoom: (delta: number) => void;
   resetDemoVault: () => Promise<void>;
   simulateExternalEdit: () => Promise<void>;
-  reportFps: (fps: number) => void;
   showToast: (msg: string) => void;
 }
 
-const FpsContext = createContext(0);
 export function FrameRate() {
-  return <>{useContext(FpsContext)} fps</>;
+  const telemetry = useSyncExternalStore(
+    perfTelemetryStore.subscribe,
+    perfTelemetryStore.getSnapshot,
+    perfTelemetryStore.getSnapshot
+  );
+  return <>{telemetry.fps} fps</>;
+}
+
+const EditorDraftContext = createContext<string>("");
+export function useEditorDraft(): string {
+  return useContext(EditorDraftContext);
 }
 
 const OrbitContext = createContext<OrbitContextValue | null>(null);
@@ -435,7 +448,6 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [zoomDeltaSignal, setZoomDeltaSignal] = useState({ seq: 0, delta: 0 });
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [isTabHidden, setIsTabHidden] = useState(false);
-  const [fps, setFps] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -480,9 +492,11 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
 
       setWebgl(webglSupported);
       const narrow = window.innerWidth < 900;
+      const migratedPerf = migratePerformancePreferences(loadedPrefs);
       setPreferences({
         ...DEFAULT_PREFERENCES,
         ...loadedPrefs,
+        ...migratedPerf,
         sidebarCollapsed: narrow || !!loadedPrefs.sidebarCollapsed,
         listViewFallback:
           narrow || !webglSupported || !!loadedPrefs.listViewFallback,
@@ -589,12 +603,39 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     showToast,
   ]);
 
+  const drawerOpenRef = useRef(false);
+  drawerOpenRef.current = drawerOpen;
+
+  // Adaptive background vault polling: 3.5s while active or editing, smoothly backing off
+  // to 12s when idle, paused completely while tab is hidden, with immediate sync on focus/visible.
   useEffect(() => {
     if (!disk || !ready) return;
     let polling = false;
     let stopped = false;
+    let timerId: number | null = null;
+    let lastActivity = Date.now();
+
+    const markActivity = () => {
+      lastActivity = Date.now();
+    };
+
+    const scheduleNext = () => {
+      if (stopped) return;
+      if (timerId !== null) window.clearTimeout(timerId);
+      const idleMs = Date.now() - lastActivity;
+      const nextDelay =
+        drawerOpenRef.current || idleMs < 20_000 ? 3500 : 12_000;
+      timerId = window.setTimeout(() => {
+        void poll();
+      }, nextDelay);
+    };
+
     const poll = async () => {
-      if (document.hidden || polling || saving.current) return;
+      if (stopped) return;
+      if (document.hidden || polling || saving.current) {
+        scheduleNext();
+        return;
+      }
       polling = true;
       const generation = mutation.current;
       try {
@@ -609,14 +650,28 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         if (!stopped) setLoadError(errorMessage(error));
       } finally {
         polling = false;
+        scheduleNext();
       }
     };
-    const interval = window.setInterval(poll, 3500);
-    window.addEventListener("focus", poll);
+
+    const onWake = () => {
+      markActivity();
+      if (!document.hidden) void poll();
+    };
+
+    scheduleNext();
+    window.addEventListener("focus", onWake);
+    document.addEventListener("visibilitychange", onWake);
+    window.addEventListener("pointerdown", markActivity, { passive: true });
+    window.addEventListener("keydown", markActivity, { passive: true });
+
     return () => {
       stopped = true;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", poll);
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener("focus", onWake);
+      document.removeEventListener("visibilitychange", onWake);
+      window.removeEventListener("pointerdown", markActivity);
+      window.removeEventListener("keydown", markActivity);
     };
   }, [ready]);
 
@@ -1037,8 +1092,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         showToast("WebGL 2 unavailable. Using List view.");
         return;
       }
-      setPreferences((prev) => ({ ...prev, ...patch }));
-      Object.assign(pendingPrefs.current, patch);
+      const normalized = normalizePerformancePatch(patch);
+      setPreferences((prev) => ({ ...prev, ...normalized }));
+      Object.assign(pendingPrefs.current, normalized);
     },
     [webgl, showToast]
   );
@@ -1345,7 +1401,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         title: makeClientSafeCopyTitle(selectedNote.title, " (Orbit copy)"),
         folder: selectedNote.folder,
         subfolder: selectedNote.subfolder,
-        rawContent: draftContent,
+        rawContent: draftContentRef.current,
       });
       if (!note) throw new Error("Could not create conflict copy.");
       const ownSessionId = tabSessionIdRef.current;
@@ -1380,7 +1436,6 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     activeConflict,
     datasetScale,
     selectedNote,
-    draftContent,
     rememberNote,
     applySelectAndSyncEditor,
     showToast,
@@ -1792,10 +1847,10 @@ ${input.body}
     const list = await defaultRepository.listNotes();
     setBaseNotes(list);
 
-    if (draftContent !== selectedNote.rawContent) {
+    if (draftContentRef.current !== selectedNote.rawContent) {
       setActiveConflict({
         noteId: selectedNote.id,
-        localContent: draftContent,
+        localContent: draftContentRef.current,
         externalContent: updated.rawContent,
         detectedAt: new Date().toISOString(),
       });
@@ -1805,7 +1860,7 @@ ${input.body}
       setOpenedNote(updated);
       showToast("Reloaded note after simulated external Obsidian edit");
     }
-  }, [draftContent, selectedNote, showToast]);
+  }, [selectedNote, showToast]);
 
   // Global keyboard shortcuts & top-most Escape / H-hide controls contract
   useEffect(() => {
@@ -1937,7 +1992,6 @@ ${input.body}
       restorePoseSignal,
       drawerOpen,
       editorMode,
-      draftContent,
       isDirty,
       activeConflict,
       lastSavedText: openedNote?.rawContent,
@@ -2003,7 +2057,6 @@ ${input.body}
       triggerZoom,
       resetDemoVault,
       simulateExternalEdit,
-      reportFps: setFps,
       showToast,
     }),
     [
@@ -2038,7 +2091,6 @@ ${input.body}
       datasetScale,
       directNeighborIds,
       dismissUnsavedPrompt,
-      draftContent,
       drawerOpen,
       editorMode,
       effectiveMotionPaused,
@@ -2097,7 +2149,9 @@ ${input.body}
 
   return (
     <OrbitContext.Provider value={value}>
-      <FpsContext.Provider value={fps}>{ready && children}</FpsContext.Provider>
+      <EditorDraftContext.Provider value={draftContent}>
+        {ready && children}
+      </EditorDraftContext.Provider>
       <span role="status" className="visually-hidden">{saveAnnouncement}</span>
       {saveFailure && isDirty && !activeConflict && (
         <div

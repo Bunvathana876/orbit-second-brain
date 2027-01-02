@@ -15,6 +15,17 @@ export type EditorMode = "read" | "edit" | "split";
 
 export type DatasetScale = "demo" | "100" | "1000" | "5000" | "10000";
 
+export type PerformanceProfile = "eco" | "balanced" | "performance" | "auto";
+
+export type EffectiveQualityTier = "eco" | "balanced" | "performance";
+
+export type RenderActivityState =
+  | "active"
+  | "animating"
+  | "idle"
+  | "paused"
+  | "hidden";
+
 export type SceneCameraPreset = "tilted" | "edge-on" | "overhead" | "close";
 
 export interface CameraPose {
@@ -163,6 +174,8 @@ export interface OrbitPreferences {
   sidebarCollapsed: boolean;
   focusMode: boolean;
   lowPowerMode: boolean;
+  performanceProfile: PerformanceProfile;
+  showPerfMonitor: boolean;
   paused: boolean;
   autoOrbit: boolean;
   glowIntensity: number; // 0.2 to 1.4

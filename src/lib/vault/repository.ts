@@ -20,6 +20,8 @@ export const DEFAULT_PREFERENCES: OrbitPreferences = {
   sidebarCollapsed: false,
   focusMode: false,
   lowPowerMode: false,
+  performanceProfile: "balanced",
+  showPerfMonitor: false,
   paused: false,
   autoOrbit: true,
   glowIntensity: 0.9,

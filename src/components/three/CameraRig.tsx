@@ -1,12 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
-import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import * as THREE from "three";
 import { CameraPose, MapMode, SceneCameraPreset } from "@/types/orbit";
 import { Vec3Tuple } from "@/lib/spatial/layouts";
+import type { SceneActivityBus } from "@/components/three/RenderScheduler";
 
 interface CameraRigProps {
   mapMode: MapMode;
@@ -23,6 +23,7 @@ interface CameraRigProps {
   cameraPresetSignal: { seq: number; preset: SceneCameraPreset };
   restorePoseSignal: { seq: number; pose: CameraPose | null };
   liveCameraPoseRef: React.MutableRefObject<CameraPose>;
+  activityBus: SceneActivityBus;
 }
 
 export const DEFAULT_CAMERA_BY_MODE: Record<MapMode, CameraPose> = {
@@ -107,10 +108,17 @@ export function CameraRig({
   cameraPresetSignal,
   restorePoseSignal,
   liveCameraPoseRef,
+  activityBus,
 }: CameraRigProps) {
-  const { camera, size, gl } = useThree();
+  const { camera, size, gl, set, get } = useThree();
   const framingOffset = useRef(0);
-  const controlsRef = useRef<OrbitControlsImpl>(null);
+  const controls = useMemo(() => new OrbitControlsImpl(camera), [camera]);
+  const controlsRef = useRef<OrbitControlsImpl | null>(controls);
+  controlsRef.current = controls;
+  const suppressChangeWakeRef = useRef(false);
+  const prevCamPosRef = useRef(new THREE.Vector3());
+  const prevTargetRef = useRef(new THREE.Vector3());
+  const hasPrevPoseRef = useRef(false);
 
   const transitionRef = useRef<ActiveTransition | null>(null);
   const isUserInteractingRef = useRef(false);
@@ -120,6 +128,56 @@ export function CameraRig({
   const lastPresetSeqRef = useRef(0);
   const lastRestoreSeqRef = useRef(0);
   const lastZoomSeqRef = useRef(0);
+
+  // Configure and bind OrbitControls directly so RenderScheduler has full control over
+  // interaction FPS (30 Eco / 60 Balanced), idle throttling (10-15 FPS), and 0 FPS static rest.
+  useEffect(() => {
+    controls.enableDamping = true;
+    controls.rotateSpeed = 0.65;
+    controls.zoomSpeed = 0.82;
+    controls.panSpeed = 0.72;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 2.5;
+    controls.maxDistance = 64;
+    controls.autoRotate = false;
+    controls.connect(gl.domElement);
+
+    const prevControls = get().controls;
+    set({ controls });
+
+    const onStart = () => {
+      isUserInteractingRef.current = true;
+      transitionRef.current = null;
+      activityBus.setInteracting(true);
+    };
+    const onEnd = () => {
+      isUserInteractingRef.current = false;
+      activityBus.setInteracting(false);
+      activityBus.notifyCameraMoving(true);
+      activityBus.requestFrames(4, true);
+    };
+    const onChange = () => {
+      if (suppressChangeWakeRef.current) return;
+      activityBus.notifyCameraMoving(true);
+      activityBus.requestFrames(2, isUserInteractingRef.current);
+    };
+
+    controls.addEventListener("start", onStart);
+    controls.addEventListener("end", onEnd);
+    controls.addEventListener("change", onChange);
+
+    return () => {
+      controls.removeEventListener("start", onStart);
+      controls.removeEventListener("end", onEnd);
+      controls.removeEventListener("change", onChange);
+      controls.dispose();
+      set({ controls: prevControls });
+    };
+  }, [activityBus, controls, get, gl, set]);
+
+  useEffect(() => {
+    controls.dampingFactor = paused ? 0.38 : 0.072;
+  }, [controls, paused]);
 
   useEffect(() => {
     if (size.width && size.height) {
@@ -141,8 +199,10 @@ export function CameraRig({
         elapsed: 0,
         duration: durationSec,
       };
+      activityBus.notifyCameraMoving(true);
+      activityBus.requestFrames(4, true);
     },
-    [camera]
+    [activityBus, camera]
   );
 
   // Interrupt active camera transition immediately on wheel / trackpad pinch
@@ -150,10 +210,12 @@ export function CameraRig({
     const dom = gl.domElement;
     const cancelOnWheel = () => {
       transitionRef.current = null;
+      activityBus.notifyCameraMoving(true);
+      activityBus.requestFrames(4, true);
     };
     dom.addEventListener("wheel", cancelOnWheel, { passive: true });
     return () => dom.removeEventListener("wheel", cancelOnWheel);
-  }, [gl]);
+  }, [activityBus, gl]);
 
   // Preserve per-mode camera states across mode changes (short eased transition, no flash/jump)
   useEffect(() => {
@@ -283,13 +345,17 @@ export function CameraRig({
   useFrame((_, delta) => {
     const controls = controlsRef.current;
     if (!controls) return;
+    const safeDelta = Math.min(delta, 0.08);
+    let framingMoving = false;
 
     // Center the disc in the space beside the navigator. Selection never shifts it.
     if (camera instanceof THREE.PerspectiveCamera) {
       const sheetOffset = size.width < 640 && size.height > size.width ? size.height * 0.15 : 0;
       const offset = navigatorVisible && size.width >= 1024 && mapMode !== "graph" ? 92 : 0;
-      const next = THREE.MathUtils.damp(framingOffset.current, offset, 10, delta);
-      framingOffset.current = Math.abs(offset - next) < 0.1 ? offset : next;
+      const next = THREE.MathUtils.damp(framingOffset.current, offset, 10, safeDelta);
+      const settled = Math.abs(offset - next) < 0.1;
+      framingOffset.current = settled ? offset : next;
+      framingMoving = !settled;
       if (
         camera.view?.offsetX !== -framingOffset.current ||
         camera.view.offsetY !== sheetOffset ||
@@ -302,7 +368,7 @@ export function CameraRig({
 
     const tr = transitionRef.current;
     if (!isUserInteractingRef.current && tr) {
-      tr.elapsed += Math.min(delta, 0.06);
+      tr.elapsed += Math.min(safeDelta, 0.06);
       const u = Math.min(1, tr.elapsed / Math.max(0.1, tr.duration));
       // Smooth cubic ease-in-out / ease-out blend
       const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
@@ -317,14 +383,53 @@ export function CameraRig({
       }
     }
 
-    // Limit ambient rotation speed so stars remain effortless to click (0 in Graph mode!)
-    controls.autoRotate =
+    // Advance OrbitControls damping while suppressing self-induced wakeups on idle auto-orbit
+    suppressChangeWakeRef.current = true;
+    controls.update();
+    suppressChangeWakeRef.current = false;
+
+    // Gentle time-based ambient orbit (applied directly instead of OrbitControls.autoRotate so
+    // OrbitControls never defeats demand-mode idle FPS throttling).
+    const wantsAutoRotate =
       autoOrbit &&
       mapMode !== "graph" &&
       !paused &&
       !lowPower &&
       !isUserInteractingRef.current &&
       !transitionRef.current;
+
+    // Detect camera damping motion BEFORE applying steady ambient orbit
+    let dampingMoving = false;
+    if (hasPrevPoseRef.current) {
+      const posMoveSq = camera.position.distanceToSquared(prevCamPosRef.current);
+      const tgtMoveSq = controls.target.distanceToSquared(prevTargetRef.current);
+      if (posMoveSq > 1e-6 || tgtMoveSq > 1e-6) {
+        dampingMoving = true;
+      }
+    }
+
+    if (wantsAutoRotate && !dampingMoving) {
+      const orbitSpeed = mapMode === "black-hole" ? 0.16 : 0.12;
+      const angle = ((2 * Math.PI) / 60) * orbitSpeed * Math.min(delta, 0.12);
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      const ox = camera.position.x - controls.target.x;
+      const oz = camera.position.z - controls.target.z;
+      camera.position.x = controls.target.x + ox * cosA + oz * sinA;
+      camera.position.z = controls.target.z - ox * sinA + oz * cosA;
+      camera.lookAt(controls.target);
+      suppressChangeWakeRef.current = true;
+      controls.update();
+      suppressChangeWakeRef.current = false;
+    }
+
+    prevCamPosRef.current.copy(camera.position);
+    prevTargetRef.current.copy(controls.target);
+    hasPrevPoseRef.current = true;
+
+    activityBus.notifyCameraMoving(
+      Boolean(transitionRef.current) || framingMoving || dampingMoving
+    );
 
     // Record live camera pose for Back history snapshots without React state updates
     liveCameraPoseRef.current.position[0] = camera.position.x;
@@ -335,26 +440,5 @@ export function CameraRig({
     liveCameraPoseRef.current.target[2] = controls.target.z;
   }, -2);
 
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      makeDefault
-      enableDamping
-      dampingFactor={paused ? 0.38 : 0.072}
-      rotateSpeed={0.65}
-      zoomSpeed={0.82}
-      panSpeed={0.72}
-      screenSpacePanning
-      minDistance={2.5}
-      maxDistance={64}
-      autoRotateSpeed={mapMode === "black-hole" ? 0.16 : 0.12}
-      onStart={() => {
-        isUserInteractingRef.current = true;
-        transitionRef.current = null;
-      }}
-      onEnd={() => {
-        isUserInteractingRef.current = false;
-      }}
-    />
-  );
+  return null;
 }

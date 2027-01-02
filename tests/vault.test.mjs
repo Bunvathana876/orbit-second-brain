@@ -27,6 +27,13 @@ import {
   pushViewHistory,
 } from "../src/lib/spatial/layouts.ts";
 import {
+  AutoTierController,
+  migratePerformancePreferences,
+  normalizePerformancePatch,
+  QUALITY_PRESETS,
+  resolveDprForMode,
+} from "../src/lib/spatial/performance.ts";
+import {
   DEMO_VAULT_NOTES,
   generateBenchmarkNotes,
 } from "../src/lib/vault/demoVaultData.ts";
@@ -1423,4 +1430,69 @@ test("overview springs skip filtered and decorative edges without losing valid p
   const layout = links => computeSpatialLayout("graph", "galaxy", visible, links, []).notePositions;
   assert.deepEqual(layout([...constellationEdges, ...edges]), layout(real));
   assert.notDeepEqual(layout(real), layout([]));
+});
+
+test("performance profiles: lowPowerMode migration, AutoTierController hysteresis, and preference persistence", async (t) => {
+  // 1. Legacy lowPowerMode migration without losing user preferences
+  assert.deepEqual(migratePerformancePreferences({ lowPowerMode: true }), {
+    performanceProfile: "eco",
+    lowPowerMode: true,
+  });
+  assert.deepEqual(migratePerformancePreferences({ lowPowerMode: false }), {
+    performanceProfile: "balanced",
+    lowPowerMode: false,
+  });
+  assert.deepEqual(
+    migratePerformancePreferences({ performanceProfile: "performance", lowPowerMode: true }),
+    { performanceProfile: "performance", lowPowerMode: false }
+  );
+  assert.deepEqual(normalizePerformancePatch({ lowPowerMode: true }), {
+    lowPowerMode: true,
+    performanceProfile: "eco",
+  });
+  assert.deepEqual(normalizePerformancePatch({ performanceProfile: "auto" }), {
+    performanceProfile: "auto",
+    lowPowerMode: false,
+  });
+
+  // 2. DPR resolution respects profile caps
+  assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.eco, "black-hole"), [0.75, 0.85]);
+  assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.balanced, "black-hole"), [0.75, 1.15]);
+  assert.deepEqual(resolveDprForMode(QUALITY_PRESETS.performance, "galaxy"), [0.75, 1.75]);
+
+  // 3. AutoTierController hysteresis & cooldown prevent oscillation
+  const ctrl = new AutoTierController();
+  assert.equal(ctrl.tier, "balanced");
+  // Two slow windows should NOT downgrade yet (requires 3 consecutive)
+  assert.equal(ctrl.evaluate({ avgFrameRenderMs: 22, prefersReducedMotion: false, lowBattery: false, nowMs: 1000 }), "balanced");
+  assert.equal(ctrl.evaluate({ avgFrameRenderMs: 22, prefersReducedMotion: false, lowBattery: false, nowMs: 2000 }), "balanced");
+  assert.equal(ctrl.evaluate({ avgFrameRenderMs: 22, prefersReducedMotion: false, lowBattery: false, nowMs: 3000 }), "eco");
+  // Fast frames inside 12s cooldown must NOT immediately upgrade back
+  for (let i = 0; i < 6; i++) {
+    assert.equal(
+      ctrl.evaluate({ avgFrameRenderMs: 4, prefersReducedMotion: false, lowBattery: false, nowMs: 4000 + i * 500 }),
+      "eco"
+    );
+  }
+  // After cooldown expires (>12s since downgrade at 3000ms), sustained fast frames upgrade smoothly
+  assert.equal(
+    ctrl.evaluate({ avgFrameRenderMs: 4, prefersReducedMotion: false, lowBattery: false, nowMs: 16000 }),
+    "balanced"
+  );
+  // Reduced motion or low battery immediately steps down to eco
+  assert.equal(
+    ctrl.evaluate({ avgFrameRenderMs: 3, prefersReducedMotion: true, lowBattery: false, nowMs: 17000 }),
+    "eco"
+  );
+
+  // 4. FilesystemRepository persists & validates performanceProfile + showPerfMonitor
+  const { config, repo } = setup(t);
+  await repo.savePreferences({ performanceProfile: "auto", showPerfMonitor: true });
+  const reloaded = new FilesystemRepository(config);
+  const prefs = await reloaded.getPreferences();
+  assert.equal(prefs.performanceProfile, "auto");
+  assert.equal(prefs.showPerfMonitor, true);
+  await assert.rejects(() =>
+    repo.savePreferences({ performanceProfile: "turbo" })
+  );
 });
