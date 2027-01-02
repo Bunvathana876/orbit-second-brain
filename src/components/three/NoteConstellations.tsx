@@ -412,14 +412,19 @@ export function NoteConstellations({
     [glowTexture]
   );
 
-  // Mark visuals dirty whenever inputs change so useFrame performs full matrix/color upload only when needed
+  // Mark visuals dirty only when layout, edges, selection, or appearance actually change
+  // (avoids unnecessary star matrix re-uploads & WebGL wakeups on prose-only autosaves).
+  const starSignature = useMemo(
+    () => `${notes.length}:${targetLayout === undefined ? 0 : 1}`,
+    [notes.length, targetLayout]
+  );
   useEffect(() => {
     visualDirtyRef.current = true;
     positionsSettledRef.current = false;
     activityBus.requestFrames(2, false);
   }, [
     activityBus,
-    notes,
+    starSignature,
     activeEdges,
     targetLayout,
     selectedNoteId,

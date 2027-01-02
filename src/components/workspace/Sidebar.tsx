@@ -63,21 +63,27 @@ export function Sidebar({ inert }: { inert: boolean }) {
   const [starredOpen, setStarredOpen] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
 
+  const isHidden =
+    preferences.sidebarCollapsed || preferences.focusMode || controlsHidden;
+
   const notesByFolder = useMemo(() => {
     const grouped: Record<string, IndexedNote[]> = Object.create(null);
+    if (isHidden) return grouped;
     for (const n of index.notes) (grouped[n.folder] ??= []).push(n);
     return grouped;
-  }, [index.notes]);
+  }, [index.notes, isHidden]);
 
   const starredNotes = useMemo(
     () =>
-      favorites
-        .map((id) => index.notesById[id])
-        .filter((n): n is IndexedNote => Boolean(n)),
-    [favorites, index.notesById]
+      isHidden
+        ? []
+        : favorites
+            .map((id) => index.notesById[id])
+            .filter((n): n is IndexedNote => Boolean(n)),
+    [favorites, index.notesById, isHidden]
   );
 
-  if (preferences.sidebarCollapsed || preferences.focusMode || controlsHidden) {
+  if (isHidden) {
     return null;
   }
 

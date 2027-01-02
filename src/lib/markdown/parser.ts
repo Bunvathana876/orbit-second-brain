@@ -183,9 +183,10 @@ export function maskCodeSegments(markdownBody: string): string {
 
 export function extractWikiLinks(
   body: string,
-  bodyStartLine = 1
+  bodyStartLine = 1,
+  maskedBody?: string
 ): RawWikiLink[] {
-  const masked = maskCodeSegments(body);
+  const masked = maskedBody ?? maskCodeSegments(body);
   const originalLines = body.split(/\r?\n/);
   const maskedLines = masked.split(/\r?\n/);
   const links: RawWikiLink[] = [];
@@ -229,8 +230,8 @@ export function extractWikiLinks(
   return links;
 }
 
-export function extractInlineTags(body: string): string[] {
-  const masked = maskCodeSegments(body);
+export function extractInlineTags(body: string, maskedBody?: string): string[] {
+  const masked = maskedBody ?? maskCodeSegments(body);
   const tags = new Set<string>();
   // Match #tag preceded by start-of-line or whitespace, supporting Unicode (Khmer + Latin),
   // while excluding pure hex color strings like #FFAE72 or #06070C when numeric/6-hex
@@ -252,9 +253,10 @@ export function extractInlineTags(body: string): string[] {
 
 export function extractHeadings(
   body: string,
-  bodyStartLine = 1
+  bodyStartLine = 1,
+  maskedBody?: string
 ): NoteHeading[] {
-  const masked = maskCodeSegments(body);
+  const masked = maskedBody ?? maskCodeSegments(body);
   const originalLines = body.split(/\r?\n/);
   const maskedLines = masked.split(/\r?\n/);
   const headings: NoteHeading[] = [];
@@ -321,6 +323,7 @@ function parseNote(note: VaultNote) {
   const { frontmatter, body, bodyStartLine } = parseFrontmatter(
     note.rawContent
   );
+  const masked = maskCodeSegments(body);
   return {
     frontmatter,
     body,
@@ -331,16 +334,16 @@ function parseNote(note: VaultNote) {
       folder: note.folder.toLowerCase(),
       aliases: frontmatter.aliases.map((a) => a.toLowerCase()),
     },
-    rawLinks: extractWikiLinks(body, bodyStartLine),
+    rawLinks: extractWikiLinks(body, bodyStartLine, masked),
     tags: Array.from(
       new Set([
         ...frontmatter.tags.map((t) => t.toLowerCase()),
-        ...extractInlineTags(body),
+        ...extractInlineTags(body, masked),
       ])
     ),
-    headings: extractHeadings(body, bodyStartLine),
+    headings: extractHeadings(body, bodyStartLine, masked),
     blockIds: body.includes("^")
-      ? Array.from(maskCodeSegments(body).matchAll(/(?:^|[ \t])(\^[A-Za-z0-9-]+)[ \t]*$/gm), m => m[1])
+      ? Array.from(masked.matchAll(/(?:^|[ \t])(\^[A-Za-z0-9-]+)[ \t]*$/gm), m => m[1])
       : [],
     excerpt: createCleanExcerpt(body, note.title),
     wordCount: countWords(body),
@@ -357,7 +360,8 @@ export function updateVaultIndex(
 ): VaultIndex {
   if (!previous || notes.length !== previous.notes.length)
     return buildVaultIndex(notes);
-  const updated = previous.notes.slice();
+  let updated: IndexedNote[] | null = null;
+  let updatedById: Record<string, IndexedNote> | null = null;
   for (const [i, note] of notes.entries()) {
     const prior = previous.notes[i];
     if (prior.id !== note.id) return buildVaultIndex(notes);
@@ -386,12 +390,17 @@ export function updateVaultIndex(
       })
     )
       return buildVaultIndex(notes);
-    updated[i] = { ...prior, ...note, ...parsed };
+    if (!updated) updated = previous.notes.slice();
+    if (!updatedById) updatedById = { ...previous.notesById };
+    const nextIndexed: IndexedNote = { ...prior, ...note, ...parsed };
+    updated[i] = nextIndexed;
+    updatedById[note.id] = nextIndexed;
   }
+  if (!updated || !updatedById) return previous;
   return {
     ...previous,
     notes: updated,
-    notesById: Object.fromEntries(updated.map((n) => [n.id, n])),
+    notesById: updatedById,
   };
 }
 
@@ -421,7 +430,9 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
     byExactPath.set(pathKey, note);
 
     const titleKey = normalizeLookupKey(note.title);
-    byTitle.set(titleKey, [...(byTitle.get(titleKey) ?? []), note]);
+    const titleBucket = byTitle.get(titleKey);
+    if (titleBucket) titleBucket.push(note);
+    else byTitle.set(titleKey, [note]);
   }
 
   const parsedMap = new Map<string, ReturnType<typeof parseNote>>();
@@ -432,7 +443,9 @@ export function buildVaultIndex(notes: VaultNote[]): VaultIndex {
     for (const alias of parsed.frontmatter.aliases) {
       const aliasKey = normalizeLookupKey(alias);
       if (aliasKey) {
-        byAlias.set(aliasKey, [...(byAlias.get(aliasKey) ?? []), note]);
+        const aliasBucket = byAlias.get(aliasKey);
+        if (aliasBucket) aliasBucket.push(note);
+        else byAlias.set(aliasKey, [note]);
       }
     }
   }

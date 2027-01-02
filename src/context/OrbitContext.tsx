@@ -775,11 +775,12 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       if (!selectedNote || datasetScale !== "demo") return;
       const next = incoming.find((note) => note.id === selectedNote.id);
       if (next && next.version === selectedNote.version && !deletedNote) return;
-      if (isDirty && next?.rawContent !== draftContent) {
+      const currentDraft = draftContentRef.current;
+      if (isDirty && next?.rawContent !== currentDraft) {
         setDeletedNote(next ? null : selectedNote);
         setActiveConflict({
           noteId: selectedNote.id,
-          localContent: draftContent,
+          localContent: currentDraft,
           externalContent: next?.rawContent ?? "",
           deleted: !next,
           detectedAt: new Date().toISOString(),
@@ -802,13 +803,13 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     selectedNote,
     datasetScale,
     isDirty,
-    draftContent,
     deletedNote,
     actions,
   ]);
 
   const drawerOpenRef = useRef(false);
   drawerOpenRef.current = drawerOpen;
+  draftContentRef.current = draftContent;
 
   // Adaptive background vault polling: 3.5s while active or editing, smoothly backing off
   // to 12s when idle, paused completely while tab is hidden, with immediate sync on focus/visible.
@@ -824,10 +825,6 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       setLoadError,
     });
   }, [ready]);
-
-  useEffect(() => {
-    draftContentRef.current = draftContent;
-  }, [draftContent]);
 
   useEffect(() => {
     if (!isDirty) setSaveFailure("");
@@ -897,16 +894,17 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     const vaultKey = disk.getVaultKey();
     const sessionId = tabSessionIdRef.current;
     const rescue = (event: Event) => {
+      const latestDraft = draftContentRef.current;
       writeLocalDraft(vaultKey, {
         id: selectedNoteId,
         sessionId,
-        rawContent: draftContent,
+        rawContent: latestDraft,
         baseVersion: openedNote?.version,
         savedAt: new Date().toISOString(),
         source: "browser",
       });
       void disk
-        .rescue(selectedNoteId, draftContent, event.type, sessionId)
+        .rescue(selectedNoteId, latestDraft, event.type, sessionId)
         .catch((error) => actions.showToast(errorMessage(error)));
     };
     window.addEventListener("beforeunload", rescue);
@@ -918,7 +916,6 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   }, [
     isDirty,
     selectedNoteId,
-    draftContent,
     openedNote?.version,
     writable,
     datasetScale,

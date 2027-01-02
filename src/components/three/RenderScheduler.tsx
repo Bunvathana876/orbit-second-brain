@@ -317,7 +317,9 @@ export function RenderScheduler({
     const dom = gl.domElement;
     const wakeOnPointerDown = () => bus.requestFrames(2, true);
     const wakeOnWheel = () => bus.requestFrames(3, true);
-    const wakeOnPointerUp = () => bus.requestFrames(2, true);
+    const wakeOnPointerUp = () => {
+      if (bus.interacting) bus.requestFrames(2, true);
+    };
 
     dom.addEventListener("pointerdown", wakeOnPointerDown, { passive: true });
     dom.addEventListener("wheel", wakeOnWheel, { passive: true });

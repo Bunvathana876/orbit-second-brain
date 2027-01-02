@@ -89,7 +89,20 @@ export function NoteDrawer() {
     return () => cancelAnimationFrame(frame);
   }, [drawerOpen, selectedNote?.id]);
 
-  const liveParsed = useMemo(() => parseFrontmatter(draftContent), [draftContent]);
+  const deferredDraft = React.useDeferredValue(draftContent);
+  const showPreview =
+    drawerOpen && Boolean(selectedNote) && editorMode !== "edit";
+  const previewSource = editorMode === "split" ? deferredDraft : draftContent;
+  const liveParsed = useMemo(() => {
+    if (!showPreview || !selectedNote) return null;
+    if (previewSource === selectedNote.rawContent) {
+      return {
+        frontmatter: selectedNote.frontmatter,
+        body: selectedNote.body,
+      };
+    }
+    return parseFrontmatter(previewSource);
+  }, [previewSource, selectedNote, showPreview]);
 
   const [linkQuery, setLinkQuery] = React.useState<string | null>(null);
   const [highlight, setHighlight] = React.useState(0);
@@ -746,7 +759,7 @@ export function NoteDrawer() {
         )}
 
         {/* CALM READING VIEW PANE (matches 00:33-00:35 in reference/second-brain.mp4) */}
-        {(editorMode === "read" || editorMode === "split") && (
+        {(editorMode === "read" || editorMode === "split") && liveParsed && (
           <div className="overflow-y-auto px-5 py-6 sm:px-8">
             <div
               className={`mx-auto ${
