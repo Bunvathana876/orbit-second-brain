@@ -168,5 +168,5 @@ Open `http://127.0.0.1:3000`. (Keep `ORBIT_ALLOW_WRITES=0` until you explicitly 
 
 ## 9. Restoring Previous Behavior
 
-- **In the UI:** Open **View & graphics** and select **Perf** for maximum resolution (`1.4×`–`1.75×` DPR), 120 raymarch steps, 12,400 Milky Way stars, and 60 FPS active animation (while still keeping 0 FPS when paused, hidden, or in full-width reader).
-- **Full codebase restore:** A verified byte-for-byte backup taken immediately prior to these optimizations is preserved at `../orbit-backups/orbit-pre-perf-opt-20270101-181755`.
+- **In the UI:** Open **View & graphics** and select **Local AI** (0 FPS idle, lowest unified memory footprint for concurrent local LLMs), **Eco**, **Balanced** (default), **Perf**, or **Auto**. See [Local AI Coexistence & Apple Silicon Performance](LOCAL-AI-PERFORMANCE.md) for the Local AI profile, 300-cycle stability results, and 100-transition GPU disposal audit.
+- **Full codebase restore:** Verified byte-for-byte backups are preserved at `../orbit-backups/orbit-pre-perf-opt-20270101-181755` and `../orbit-backups/orbit-pre-local-ai-20270102-161637`.

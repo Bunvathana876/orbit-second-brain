@@ -185,3 +185,10 @@ Replaced all `useCallback` action closures inside `OrbitProvider` with a single 
 - **Permanent regression test:** Added an 18-cycle alternating Edit + Map-Switch V8 heap snapshot retention check to `tests/browser.cjs` (`PASS alternating edit/map-switch memory retention check`, asserting `0` retained old cycle markers after forced GC).
 - **Full suite:** `npm test` **43/43**, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run benchmark` (10k notes: index `220.62 ms`, search median `3.53 ms`, p95 `5.14 ms`, Graph layout `79.2 ms`), and `tests/browser.cjs` **10/10** all passed.
 - **Still unverified:** Physical Mac sleep/wake, power failure, and multi-hour human daily sessions remain manual checks.
+
+## Local AI Coexistence & Apple Silicon Efficiency · 2 January 2027
+
+- Added the **Local AI** performance profile (`local-ai`) alongside `Eco`, `Balanced`, `Perf`, and `Auto` (commits `f0257c7`, `36517c1`, `c572529`, `f65502e`, `274d0c8`, `a5dcce4`).
+- Measured via [tests/resource-baseline.mjs](../tests/resource-baseline.mjs): Local AI mode reduces Black Hole idle task CPU from `42.12 → 0.79 ms/s` (`-98.1%`) and Galaxy idle from `46.22 → 0.05 ms/s` (`-99.9%`) with **`0` WebGL draws/s**, **`0` rAF/s**, **`0%` idle server CPU**, and `0×0` unmounted WebGL canvas in List view.
+- Measured via [tests/stability-audit.mjs](../tests/stability-audit.mjs): **100-transition GPU disposal** (`Black Hole → Galaxy → Graph → List → Black Hole` × 25) passed with `listCanvasCountMax = 0` and restored canvas `1`; **300-cycle alternating edit + map-switch** held listeners flat at `393`, collected JS heap `11.60 → 13.26 MiB` (`+0.46 MiB` across the final 180 cycles), and retained **`0`** historical edit cycles in V8 heap snapshots.
+- Full before/after tables, reproduction steps, and honestly marked `UNVERIFIED` hardware/local-AI inference metrics are documented in [Local AI Performance](LOCAL-AI-PERFORMANCE.md).

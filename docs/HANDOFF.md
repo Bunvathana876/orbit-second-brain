@@ -15,9 +15,10 @@ All automated roadmap work on `main` is verified and pushed:
 - `af82efb` — Demand-based 3D rendering (`frameloop="demand"`), Eco/Balanced/Perf/Auto profiles, GPU disposal, isolated `EditorDraftContext`, adaptive polling, and dev performance monitor ([Performance Optimization](PERFORMANCE-OPTIMIZATION.md)).
 - `a1d163e` — Task 19 keyboard/focus polish: View panel focus move/restore on Escape, Performance profile `radiogroup` roving arrows, and `tablist` arrow-key navigation.
 - `03a3587` — Task 20 responsive mobile polish: dynamic `dvh` viewport wrappers/modals, modal scroll overflow, and compact landscape-keyboard editor heights.
-- Task 28 — Resolved the confirmed `OrbitProvider` V8 closure-chain memory leak (`39 → 4` retained `VaultIndex` objects after 36 cycles; 100-cycle post-idle heap flattened from `18.37 MiB` to `12.01 MiB`), verified extended reliability scenarios, and added a permanent V8 heap-retention regression check to `tests/browser.cjs` (now **10/10** blocks + **43/43** Node tests).
+- `e3c749b` — Task 28: Resolved the confirmed `OrbitProvider` V8 closure-chain memory leak (`39 → 4` retained `VaultIndex` objects after 36 cycles; 100-cycle post-idle heap flattened from `18.37 MiB` to `12.01 MiB`) and added permanent V8 retention regression test to `tests/browser.cjs`.
+- `f0257c7..a5dcce4` — Local AI Coexistence & Apple Silicon Efficiency pass: added `Local AI` profile (`0` idle FPS/draws in all modes & docked reading, `-98.1%` to `-99.9%` idle CPU vs Balanced), reduced React/editor/parser overhead, unmounted WebGL in List view (`0×0`), optimized filesystem polling (`45s` Local AI idle backoff, `0` hidden-tab timers), and verified 100-transition GPU disposal + 300-cycle V8 retention ([Local AI Performance](LOCAL-AI-PERFORMANCE.md)).
 
-Only three human/hardware-only manual checks remain open (`PARTIALLY VERIFIED` in `UPDATE-LIST.md`):
+Only three human/hardware-only manual checks remain open (`PARTIALLY VERIFIED` in `UPDATE-LIST.md`), plus optional local LLM coexistence benchmarking on your own pre-installed GGUF model:
 1. Task 19 — Audible macOS VoiceOver speech output for save/error announcements.
 2. Task 20 — Physical phone testing with a real virtual keyboard in portrait and landscape.
 3. Task 28 — Physical Mac sleep/wake and multi-hour human daily sessions on a disposable vault.

@@ -99,7 +99,7 @@ npm run benchmark
 npm run build
 ```
 
-For development, run `npm run dev` in the isolated demo environment. Stop it before building. Run `npm start` to serve the production build on loopback. For the nine browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
+For development, run `npm run dev` in the isolated demo environment. Stop it before building. Run `npm start` to serve the production build on loopback. For the ten browser checks, leave port 39119 free and install Google Chrome. The suite starts its own production server with temporary synthetic notes. Install Playwright outside the project.
 
 ```sh
 tools="$(mktemp -d)"
@@ -107,9 +107,9 @@ npm install --prefix "$tools" --no-save --ignore-scripts --no-audit --no-fund pl
 NODE_PATH="$tools/node_modules" node tests/browser.cjs
 ```
 
-On an Apple M1 Pro, short headless Chrome samples averaged **60 fps** in all three views with 22 to 10,000 notes. Switching to the 10,000-note dataset took **228 ms**. The [Phase 3.5 report](docs/3D-REDESIGN.md) explains the rendering resolution, timing method and untested cases.
+Open **View** to choose **Local AI** (zero continuous idle rendering and minimal background polling when running local LLMs alongside Orbit), **Eco**, **Balanced** (default), **Perf**, or **Auto**. Switching to **List view** unmounts the WebGL canvas completely to free unified GPU memory.
 
-[Architecture](docs/ARCHITECTURE.md) · [Storage and editor QA](docs/QA.md) · [Benchmark data](docs/visual-review/verified/phase35-metrics.json)
+[Architecture](docs/ARCHITECTURE.md) · [Storage and editor QA](docs/QA.md) · [Local AI & Apple Silicon performance](docs/LOCAL-AI-PERFORMANCE.md) · [Benchmark data](docs/visual-review/verified/phase35-metrics.json)
 
 ## Current limits
 
