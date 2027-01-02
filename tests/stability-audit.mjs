@@ -186,7 +186,9 @@ try {
     await new Promise((r) => setTimeout(r, 700));
   }
 
-  // 1. 100-transition GPU disposal check: Black Hole -> Galaxy -> Graph -> List -> Black Hole (25 x 4 = 100)
+  // 1. 102-transition cross-style GPU & Canvas 2D disposal check:
+  //    Cinematic Black Hole -> ASCII Black Hole -> ASCII Galaxy -> ASCII Graph
+  //    -> Cinematic Galaxy -> List view -> Cinematic Black Hole (17 x 6 = 102 transitions)
   await page.getByRole("tab", { name: "Black hole", exact: true }).click();
   await until(async () => {
     const m = await parseMonitor(page);
@@ -199,18 +201,37 @@ try {
   }
   await page.getByRole("button", { name: /List view/ }).waitFor();
   let listCanvasCountMax = 0;
-  for (let loop = 1; loop <= 25; loop++) {
+  let asciiCellsObserved = 0;
+
+  async function setStyle(label) {
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page.getByRole("radio", { name: label, exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+
+  for (let loop = 1; loop <= 17; loop++) {
+    await setStyle("ASCII");
+    await new Promise((r) => setTimeout(r, 60));
+    const cells = await page.evaluate(() => window.__orbitAsciiMetrics?.activeCells ?? 0);
+    if (cells > asciiCellsObserved) asciiCellsObserved = cells;
+
+    await page.getByRole("tab", { name: "Galaxy", exact: true }).click();
+    await new Promise((r) => setTimeout(r, 50));
+    await page.getByRole("tab", { name: "Graph", exact: true }).click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    await setStyle("Cinematic 3D");
     await page.getByRole("tab", { name: "Galaxy", exact: true }).click();
     await new Promise((r) => setTimeout(r, 60));
-    await page.getByRole("tab", { name: "Graph", exact: true }).click();
-    await new Promise((r) => setTimeout(r, 60));
+
     await page.getByRole("button", { name: /List view/ }).click();
     await new Promise((r) => setTimeout(r, 40));
     const cCount = await page.locator("canvas").count();
     if (cCount > listCanvasCountMax) listCanvasCountMax = cCount;
+
     await page.getByRole("button", { name: /3D map/ }).click();
     await page.getByRole("tab", { name: "Black hole", exact: true }).click();
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 70));
   }
   await page.keyboard.press("Meta+b"); // close Sidebar
   await until(async () => {
@@ -219,8 +240,9 @@ try {
   });
   const gpuEnd = await parseMonitor(page);
   const canvasRestoredCount = await page.locator("canvas").count();
-  assert.equal(listCanvasCountMax, 0, "List view must unmount WebGL canvas");
+  assert.equal(listCanvasCountMax, 0, "List view must unmount WebGL/ASCII canvas");
   assert.equal(canvasRestoredCount, 1, "Returning to 3D map must restore WebGL canvas");
+  assert.ok(asciiCellsObserved > 100, `ASCII canvas must render active glyphs (observed=${asciiCellsObserved})`);
   assert.ok(
     (gpuStart.geo ?? 0) > 0 && (gpuStart.tex ?? 0) > 0,
     `Initial active GPU counters must be non-zero (start=${JSON.stringify(gpuStart)})`
@@ -238,12 +260,16 @@ try {
     `GPU textures must stabilize without leaks (start=${gpuStart.tex}, end=${gpuEnd.tex})`
   );
   report.gpuDisposal100Transitions = {
-    transitions: 100,
+    transitions: 102,
     listCanvasCountMax,
     canvasRestoredCount,
+    asciiCellsObserved,
     gpuStart,
     gpuEnd,
   };
+
+  // Switch into ASCII + Local AI for the 300-cycle alternating edit + map-switch audit
+  await setStyle("ASCII");
 
   // 2. Switching across all 5 performance profiles preserves unsaved draft & state
   await page.keyboard.press("Meta+k");

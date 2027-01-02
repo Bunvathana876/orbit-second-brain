@@ -22,6 +22,8 @@ const projectDir = process.cwd();
 const args = process.argv.slice(2);
 const profileArg =
   args.find((a) => a.startsWith("--profile="))?.split("=")[1] ?? "balanced";
+const styleArg =
+  args.find((a) => a.startsWith("--style="))?.split("=")[1] ?? "cinematic";
 const jsonOut = args.find((a) => a.startsWith("--json="))?.split("=")[1] ?? "";
 const skipScaleArg = args.includes("--skip-scale");
 
@@ -187,6 +189,10 @@ async function sampleWindow(page, cdp, durationMs, serverPid) {
     window.__orbitBench.rafCalls = 0;
     window.__orbitBench.bufferUploads = 0;
     window.__orbitBench.longTasks = 0;
+    if (window.__orbitAsciiMetrics) {
+      window.__orbitAsciiMetrics.drawCount = 0;
+      window.__orbitAsciiMetrics.totalDrawMs = 0;
+    }
   });
   const m0 = await cdp.send("Performance.getMetrics");
   const get = (m, k) => m.metrics.find((x) => x.name === k)?.value ?? 0;
@@ -196,8 +202,12 @@ async function sampleWindow(page, cdp, durationMs, serverPid) {
   const m1 = await cdp.send("Performance.getMetrics");
   const counters = await page.evaluate(() => {
     const canvas = document.querySelector("canvas");
+    const ascii = window.__orbitAsciiMetrics || null;
     return {
       ...window.__orbitBench,
+      asciiDraws: ascii ? ascii.drawCount : 0,
+      asciiTotalDrawMs: ascii ? ascii.totalDrawMs : 0,
+      asciiCells: ascii ? ascii.activeCells : 0,
       canvasW: canvas?.width ?? 0,
       canvasH: canvas?.height ?? 0,
       dpr: window.devicePixelRatio,
@@ -214,6 +224,13 @@ async function sampleWindow(page, cdp, durationMs, serverPid) {
     ),
     drawsPerSec: Number((counters.drawCalls / elapsedSec).toFixed(1)),
     totalDraws: counters.drawCalls,
+    asciiDrawsPerSec: Number((counters.asciiDraws / elapsedSec).toFixed(1)),
+    asciiTotalDraws: counters.asciiDraws,
+    asciiAvgDrawMs:
+      counters.asciiDraws > 0
+        ? Number((counters.asciiTotalDrawMs / counters.asciiDraws).toFixed(2))
+        : 0,
+    asciiCells: counters.asciiCells,
     rafPerSec: Number((counters.rafCalls / elapsedSec).toFixed(1)),
     bufferUploadsPerSec: Number((counters.bufferUploads / elapsedSec).toFixed(1)),
     longTasks: counters.longTasks,
@@ -226,7 +243,7 @@ async function sampleWindow(page, cdp, durationMs, serverPid) {
   };
 }
 
-async function selectProfile(page, profileId) {
+async function selectStyleAndProfile(page, styleId, profileId) {
   const labelMap = {
     eco: "Eco",
     balanced: "Balanced",
@@ -236,11 +253,17 @@ async function selectProfile(page, profileId) {
   };
   const targetLabel = labelMap[profileId];
   if (!targetLabel) throw new Error(`Unknown profile: ${profileId}`);
+  const styleLabel = styleId === "ascii" ? "ASCII" : "Cinematic 3D";
   await page.getByRole("button", { name: "View", exact: true }).click();
   await page.locator('aside[aria-label="View and appearance settings"]').waitFor();
-  const radio = page.getByRole("radio", { name: targetLabel, exact: true });
-  await radio.waitFor();
-  await radio.click();
+  if (styleId !== "cinematic") {
+    await page.getByRole("radio", { name: styleLabel, exact: true }).click();
+  }
+  if (profileId !== "balanced") {
+    const radio = page.getByRole("radio", { name: targetLabel, exact: true });
+    await radio.waitFor();
+    await radio.click();
+  }
   await page.keyboard.press("Escape");
   await page.locator('aside[aria-label="View and appearance settings"]').waitFor({
     state: "hidden",
@@ -292,6 +315,7 @@ async function measureNodeDatasetSizes() {
 
 const report = {
   timestamp: new Date().toISOString(),
+  style: styleArg,
   profile: profileArg,
   hardware: getHardwareSummary(),
   unverifiedHardwareMetrics: {
@@ -348,8 +372,8 @@ try {
   await page.goto(server.url);
   await page.getByRole("tab", { name: "Galaxy", exact: true }).waitFor();
 
-  if (profileArg !== "balanced") {
-    await selectProfile(page, profileArg);
+  if (styleArg !== "cinematic" || profileArg !== "balanced") {
+    await selectStyleAndProfile(page, styleArg, profileArg);
   }
   // Allow camera + layout + 3s active-animation window to settle into true idle
   await new Promise((r) => setTimeout(r, 3800));

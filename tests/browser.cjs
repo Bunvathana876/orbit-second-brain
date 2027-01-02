@@ -895,6 +895,38 @@ async function test() {
     await until(() => restart.evaluate(() =>
       document.activeElement?.getAttribute("aria-label") === "View"
     ));
+
+    // ASCII visual style regression: Black Hole, Galaxy, Graph rendering, Local AI 0-FPS idle, interaction wakeup
+    await button(restart, "View").click();
+    await restart.getByRole("radio", { name: "ASCII", exact: true }).click();
+    await restart.getByRole("radio", { name: "Local AI", exact: true }).click();
+    await restart.keyboard.press("Escape");
+    await restart.getByRole("tab", { name: "Black hole", exact: true }).click();
+    await until(() => restart.evaluate(() => (window.__orbitAsciiMetrics?.activeCells ?? 0) > 500));
+    await wait(600);
+    await restart.evaluate(() => {
+      if (window.__orbitAsciiMetrics) window.__orbitAsciiMetrics.drawCount = 0;
+    });
+    await wait(900);
+    assert.equal(
+      await restart.evaluate(() => window.__orbitAsciiMetrics?.drawCount ?? -1),
+      0,
+      "ASCII + Local AI must render 0 continuous frames once settled"
+    );
+    await restart.getByRole("tab", { name: "Galaxy", exact: true }).click();
+    await until(() => restart.evaluate(() =>
+      window.__orbitAsciiMetrics?.mode === "galaxy" && (window.__orbitAsciiMetrics?.drawCount ?? 0) > 0
+    ));
+    await restart.getByRole("tab", { name: "Graph", exact: true }).click();
+    await until(() => restart.evaluate(() =>
+      window.__orbitAsciiMetrics?.mode === "graph" && (window.__orbitAsciiMetrics?.activeCells ?? 0) > 0
+    ));
+    // Restore Cinematic 3D + Balanced before remaining checks
+    await button(restart, "View").click();
+    await restart.getByRole("radio", { name: "Cinematic 3D", exact: true }).click();
+    await restart.getByRole("radio", { name: "Balanced", exact: true }).click();
+    await restart.keyboard.press("Escape");
+    console.log("PASS ASCII Black Hole, Galaxy, Graph rendering and Local AI zero-idle");
     await open(restart, "LinkReview", "LinkReview");
     const choose = button(restart, "Project plan · 2 matches");
     await choose.click();

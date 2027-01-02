@@ -36,6 +36,9 @@ import {
   resolveDprForMode,
 } from "../src/lib/spatial/performance.ts";
 import { AdaptiveVaultPoller, getPollingIntervalMs } from "../src/lib/vault/polling.ts";
+import { buildBlackHoleField } from "../src/lib/ascii/blackHole.ts";
+import { buildGalaxyField } from "../src/lib/ascii/galaxy.ts";
+import { projectAsciiPoint } from "../src/lib/ascii/graph.ts";
 import {
   DEMO_VAULT_NOTES,
   generateBenchmarkNotes,
@@ -1638,4 +1641,26 @@ test("adaptive vault poller resumes active cadence promptly after Local AI idle 
 
   poller.stop();
   assert.equal(timers.size, 0);
+});
+
+test("ASCII mathematical fields for Event Horizon, Spiral Bloom, and Graph projection are deterministic and bounded", () => {
+  const bh1 = buildBlackHoleField(1280, 800, 640, 396.8, 168, 4.65);
+  const bh2 = buildBlackHoleField(1280, 800, 640, 396.8, 168, 4.65);
+  assert.ok(bh1.count > 1000 && bh1.count < 25000);
+  assert.equal(bh1.count, bh2.count);
+  assert.deepEqual(bh1.cellX.slice(0, 20), bh2.cellX.slice(0, 20));
+  for (let i = 0; i < Math.min(200, bh1.count); i++) {
+    assert.ok(Number.isFinite(bh1.cellX[i]) && Number.isFinite(bh1.cellY[i]));
+    assert.ok(Number.isFinite(bh1.ring[i]) && Number.isFinite(bh1.side[i]));
+  }
+
+  const gal1 = buildGalaxyField(1280, 800, 640, 396.8, 400, 4.65, "galaxy");
+  const gal2 = buildGalaxyField(1280, 800, 640, 396.8, 400, 4.65, "galaxy");
+  assert.ok(gal1.count > 1000 && gal1.count < 35000);
+  assert.equal(gal1.count, gal2.count);
+  assert.deepEqual(gal1.pBase.slice(0, 20), gal2.pBase.slice(0, 20));
+
+  const pt = projectAsciiPoint(4, 2, -3, { yaw: 0.4, pitch: 0.3, zoom: 1.1, panX: 0, panY: 0 }, 640, 400, 800);
+  assert.equal(pt.visible, true);
+  assert.ok(Number.isFinite(pt.x) && Number.isFinite(pt.y) && pt.scale > 0);
 });

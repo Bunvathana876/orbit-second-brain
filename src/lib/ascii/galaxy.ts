@@ -5,7 +5,7 @@ import {
   ATLAS_CELL_W,
   bell,
   createSeededRng,
-} from "@/lib/ascii/atlas";
+} from "./atlas.ts";
 import type { GalaxyPreset } from "@/types/orbit";
 
 /**

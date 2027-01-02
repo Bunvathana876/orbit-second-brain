@@ -4,8 +4,8 @@ import {
   ATLAS_CELL_W,
   drawRadialHaze,
   FOLDER_COLOR_TO_ATLAS_ROW,
-} from "@/lib/ascii/atlas";
-import { folderColor } from "@/lib/markdown/parser";
+} from "./atlas.ts";
+import { folderColor } from "../markdown/parser.ts";
 import type { SpatialLayoutResult } from "@/lib/spatial/layouts";
 import type {
   GraphEdge,
