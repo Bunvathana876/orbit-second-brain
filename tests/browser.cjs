@@ -710,6 +710,53 @@ async function test() {
       await narrow.close();
     }
 
+    // Regression: alternating edits and map-mode switches must not retain prior render
+    // scopes / VaultIndex snapshots in V8 closures across cycles.
+    const memFile = path.join(vault, "Projects/MemCheck.md");
+    fs.writeFileSync(memFile, "# MemCheck\n\nInitial\n");
+    const memTab = await context.newPage();
+    const memCdp = await context.newCDPSession(memTab);
+    await memCdp.send("HeapProfiler.enable");
+    await memTab.goto(url);
+    await memTab.getByRole("tab", { name: "Galaxy", exact: true }).waitFor();
+    await open(memTab, "MemCheck", "MemCheck");
+    await tab(memTab, "Edit");
+    const memModes = ["Black hole", "Galaxy", "Graph"];
+    for (let c = 1; c <= 18; c++) {
+      const marker = `ORBIT_MEMCHECK_CYCLE_${c}_END`;
+      await editor(memTab).fill(`# MemCheck\n\n${marker}\n`);
+      await memTab.keyboard.press("Meta+s");
+      await until(() => read(memFile).includes(marker));
+      await memTab
+        .getByRole("tab", { name: memModes[(c - 1) % 3], exact: true })
+        .click();
+    }
+    await button(memTab, "Close note panel").click();
+    await wait(350); // allow debounced Graph preference flush
+    await memCdp.send("HeapProfiler.collectGarbage");
+    await memCdp.send("HeapProfiler.collectGarbage");
+    const snapChunks = [];
+    const onChunk = ({ chunk }) => snapChunks.push(chunk);
+    memCdp.on("HeapProfiler.addHeapSnapshotChunk", onChunk);
+    await memCdp.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+    memCdp.off("HeapProfiler.addHeapSnapshotChunk", onChunk);
+    const snapStrings = JSON.parse(snapChunks.join("")).strings;
+    const retainedOldCycles = [];
+    for (let c = 1; c <= 14; c++) {
+      const marker = `ORBIT_MEMCHECK_CYCLE_${c}_END`;
+      if (snapStrings.some((s) => typeof s === "string" && s.includes(marker))) {
+        retainedOldCycles.push(c);
+      }
+    }
+    assert.deepEqual(
+      retainedOldCycles,
+      [],
+      `Prior edit-cycle content must be GC'd after alternating edits and map switches (retained: ${retainedOldCycles.join(",")})`
+    );
+    await memCdp.detach();
+    await memTab.close();
+    console.log("PASS alternating edit/map-switch memory retention check");
+
     const linkSource = path.join(vault, "Projects/LinkReview.md");
     const originalLink = "[[Brief#Plan|Project plan]]";
     fs.writeFileSync(path.join(vault, "Projects/Embedded.md"), "Preview text ![[EmbedDemo]]");

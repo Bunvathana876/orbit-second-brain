@@ -157,3 +157,31 @@ were made from this evidence. Actual Mac sleep and wake, power failure,
 and extended human use remain unverified. For the physical check use only
 a disposable vault, confirm a checkpoint before sleep, wake the Mac,
 compare editor text with the expected draft, save, restart and compare disk bytes.
+
+## Task 28 memory leak resolution & extended reliability · 2 January 2027
+
+### Root cause (V8 Heap Snapshot retainer trace)
+
+A 36-cycle combined Edit + Search + Map-Switch V8 heap snapshot on 101 synthetic notes confirmed **39 retained `VaultIndex` objects and 3,737 (`37 × 101`) retained `IndexedNote` objects** after forced GC. Retainer paths traced through an alternating chain of V8 shared lexical `Context` scopes inside `OrbitProvider` (`src/context/OrbitContext.tsx`): each edit recreated editor-dependent `useCallback` handlers while capturing map-dependent `useCallback` handlers from the prior render, and each map switch did the reverse, zipping together an unbounded linked list of every previous render's `VaultIndex`.
+
+### Fix
+
+Replaced all `useCallback` action closures inside `OrbitProvider` with a single module-level `createStableOrbitActions(actionsRef)` factory (whose closures capture only `actionsRef`, never `OrbitProvider`'s render lexical scope) and moved the long-lived background polling loop, global `keydown` listener, and preference flush helper to module scope. Every render immediately overwrites `actionsRef.current`, releasing the prior render's `VaultIndex` on the next GC.
+
+### Before vs. after verification (101 synthetic notes, forced GC)
+
+| Metric | Before (`af82efb` / `03a3587`) | After (Task 28 fix) |
+| --- | ---: | ---: |
+| 36-cycle retained `VaultIndex` objects | 39 | **4** (current + React Fiber alternate only) |
+| 36-cycle retained `IndexedNote` objects | 3,737 | **202** (`2 × 101`, zero prior cycles) |
+| 36-cycle retained old cycle strings (`Cycle 1..35`) | 35 | **0** (only final `Cycle 36`) |
+| 100-cycle collected JS heap (cycle 12 → 48 → 96 → 100 → 5s idle) | `11.14 → 14.76 → 18.03 → 18.37 → 18.37 MiB` | **`10.45 → 11.72 → 12.00 → 12.22 → 12.01 MiB`** |
+| Heap growth across cycles 48 → 96 (48 cycles) | `+3.27 MiB` (`+68 KiB/cycle`) | **`+0.28 MiB`** (V8 JIT/Blink metadata; `object:Object` `+0.34 KiB/cycle`) |
+| DOM nodes / listeners / timers / WebGL geo / tex | `603 / 398 / 1 / 6–11 / 1` | `603 / 397–399 / 1 / 7–11 / 1` |
+
+### Extended reliability trial & regression checks
+
+- **Extended synthetic reliability trial:** Verified 25-note repeated open/close + 25 map switches, simulated Chrome page lifecycle freeze/resume with external Markdown modification syncing immediately on wake, interrupted save error banner + paused autosave + clean manual `Cmd+S` retry (2 total save attempts, 0 duplicate writes), abrupt tab crash (`runBeforeUnload: false`) + full Orbit server restart recovering the confirmed draft cleanly, and two concurrent tabs editing the same note with conflict copy preservation (`0` page errors, `0` external requests).
+- **Permanent regression test:** Added an 18-cycle alternating Edit + Map-Switch V8 heap snapshot retention check to `tests/browser.cjs` (`PASS alternating edit/map-switch memory retention check`, asserting `0` retained old cycle markers after forced GC).
+- **Full suite:** `npm test` **43/43**, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run benchmark` (10k notes: index `220.62 ms`, search median `3.53 ms`, p95 `5.14 ms`, Graph layout `79.2 ms`), and `tests/browser.cjs` **10/10** all passed.
+- **Still unverified:** Physical Mac sleep/wake, power failure, and multi-hour human daily sessions remain manual checks.

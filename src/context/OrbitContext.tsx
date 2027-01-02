@@ -2,7 +2,6 @@
 
 import React, {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -362,6 +361,209 @@ export function useEditorDraft(): string {
 
 const OrbitContext = createContext<OrbitContextValue | null>(null);
 
+type StableOrbitActions = Pick<
+  OrbitContextValue,
+  | "showToast"
+  | "dismissUnsavedPrompt"
+  | "discardAndContinue"
+  | "selectStar"
+  | "selectFolder"
+  | "updatePreferences"
+  | "focusNote"
+  | "focusFolder"
+  | "toggleFocusOnNote"
+  | "goBackView"
+  | "returnToOverview"
+  | "applyCameraPreset"
+  | "openNoteInDrawer"
+  | "closeDrawer"
+  | "saveActiveNote"
+  | "saveConflictAsCopy"
+  | "acceptExternalConflict"
+  | "restoreRecoveredDraft"
+  | "saveRecoveredDraftAsCopy"
+  | "discardRecoveredDraft"
+  | "registerRecoveredNote"
+  | "toggleFavorite"
+  | "setMapMode"
+  | "setDatasetScale"
+  | "openTodayNote"
+  | "createNewNote"
+  | "openNewNoteModal"
+  | "closeNewNoteModal"
+  | "openAgentModal"
+  | "closeAgentModal"
+  | "saveAgentDraft"
+  | "triggerRecenter"
+  | "triggerZoom"
+  | "resetDemoVault"
+  | "simulateExternalEdit"
+>;
+
+type OrbitActionHandlers = StableOrbitActions & {
+  handleKeyDown: (e: KeyboardEvent) => void;
+};
+
+// Module-level wrapper factory so exported callbacks close ONLY over actionsRef
+// rather than OrbitProvider's per-render lexical scope (prevents V8 closure-chain
+// retention of prior VaultIndex objects across alternating edits and map switches).
+function createStableOrbitActions(
+  actionsRef: React.MutableRefObject<OrbitActionHandlers>
+): StableOrbitActions {
+  return {
+    showToast: (msg) => actionsRef.current.showToast(msg),
+    dismissUnsavedPrompt: () => actionsRef.current.dismissUnsavedPrompt(),
+    discardAndContinue: () => actionsRef.current.discardAndContinue(),
+    selectStar: (id, opts) => actionsRef.current.selectStar(id, opts),
+    selectFolder: (folder) => actionsRef.current.selectFolder(folder),
+    updatePreferences: (patch) => actionsRef.current.updatePreferences(patch),
+    focusNote: (id) => actionsRef.current.focusNote(id),
+    focusFolder: (folder) => actionsRef.current.focusFolder(folder),
+    toggleFocusOnNote: (id) => actionsRef.current.toggleFocusOnNote(id),
+    goBackView: () => actionsRef.current.goBackView(),
+    returnToOverview: () => actionsRef.current.returnToOverview(),
+    applyCameraPreset: (preset) => actionsRef.current.applyCameraPreset(preset),
+    openNoteInDrawer: (id, mode, freshNoteOverride, line) =>
+      actionsRef.current.openNoteInDrawer(id, mode, freshNoteOverride, line),
+    closeDrawer: () => actionsRef.current.closeDrawer(),
+    saveActiveNote: () => actionsRef.current.saveActiveNote(),
+    saveConflictAsCopy: () => actionsRef.current.saveConflictAsCopy(),
+    acceptExternalConflict: () => actionsRef.current.acceptExternalConflict(),
+    restoreRecoveredDraft: () => actionsRef.current.restoreRecoveredDraft(),
+    saveRecoveredDraftAsCopy: () =>
+      actionsRef.current.saveRecoveredDraftAsCopy(),
+    discardRecoveredDraft: () => actionsRef.current.discardRecoveredDraft(),
+    registerRecoveredNote: (note) =>
+      actionsRef.current.registerRecoveredNote(note),
+    toggleFavorite: (id) => actionsRef.current.toggleFavorite(id),
+    setMapMode: (mode) => actionsRef.current.setMapMode(mode),
+    setDatasetScale: (scale) => actionsRef.current.setDatasetScale(scale),
+    openTodayNote: () => actionsRef.current.openTodayNote(),
+    createNewNote: (input) => actionsRef.current.createNewNote(input),
+    openNewNoteModal: (prefillTitle, folder) =>
+      actionsRef.current.openNewNoteModal(prefillTitle, folder),
+    closeNewNoteModal: () => actionsRef.current.closeNewNoteModal(),
+    openAgentModal: (agent, noteId, presetTask) =>
+      actionsRef.current.openAgentModal(agent, noteId, presetTask),
+    closeAgentModal: () => actionsRef.current.closeAgentModal(),
+    saveAgentDraft: (input) => actionsRef.current.saveAgentDraft(input),
+    triggerRecenter: () => actionsRef.current.triggerRecenter(),
+    triggerZoom: (delta) => actionsRef.current.triggerZoom(delta),
+    resetDemoVault: () => actionsRef.current.resetDemoVault(),
+    simulateExternalEdit: () => actionsRef.current.simulateExternalEdit(),
+  };
+}
+
+function bindGlobalKeydown(
+  actionsRef: React.MutableRefObject<OrbitActionHandlers>
+): () => void {
+  const onKeyDown = (e: KeyboardEvent) => actionsRef.current.handleKeyDown(e);
+  window.addEventListener("keydown", onKeyDown);
+  return () => window.removeEventListener("keydown", onKeyDown);
+}
+
+function schedulePreferenceFlush(
+  pendingPrefs: React.MutableRefObject<Partial<OrbitPreferences>>,
+  onError: (msg: string) => void
+): () => void {
+  let timer: number | null = null;
+  const flush = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    window.removeEventListener("pagehide", flush);
+    const patch = pendingPrefs.current;
+    if (!Object.keys(patch).length) return;
+    pendingPrefs.current = {};
+    void defaultRepository
+      .savePreferences(patch)
+      .catch((error) => onError(errorMessage(error)));
+  };
+  timer = window.setTimeout(flush, 180);
+  window.addEventListener("pagehide", flush);
+  return () => {
+    if (timer !== null) window.clearTimeout(timer);
+    window.removeEventListener("pagehide", flush);
+  };
+}
+
+function startVaultPolling(deps: {
+  revision: React.MutableRefObject<string | undefined>;
+  mutation: React.MutableRefObject<number>;
+  saving: React.MutableRefObject<boolean>;
+  drawerOpenRef: React.MutableRefObject<boolean>;
+  applySnapshot: React.MutableRefObject<(incoming: VaultNote[]) => void>;
+  setSkipped: React.Dispatch<React.SetStateAction<SkipCounts | null>>;
+  setLoadError: React.Dispatch<React.SetStateAction<string>>;
+}): () => void {
+  if (!disk) return () => {};
+  const activeDisk = disk;
+  let polling = false;
+  let stopped = false;
+  let timerId: number | null = null;
+  let lastActivity = Date.now();
+
+  const markActivity = () => {
+    lastActivity = Date.now();
+  };
+
+  const scheduleNext = () => {
+    if (stopped) return;
+    if (timerId !== null) window.clearTimeout(timerId);
+    const idleMs = Date.now() - lastActivity;
+    const nextDelay =
+      deps.drawerOpenRef.current || idleMs < 20_000 ? 3500 : 12_000;
+    timerId = window.setTimeout(() => {
+      void poll();
+    }, nextDelay);
+  };
+
+  const poll = async () => {
+    if (stopped) return;
+    if (document.hidden || polling || deps.saving.current) {
+      scheduleNext();
+      return;
+    }
+    polling = true;
+    const generation = deps.mutation.current;
+    try {
+      const result = await activeDisk.snapshot(deps.revision.current);
+      if (stopped || deps.saving.current || generation !== deps.mutation.current)
+        return;
+      deps.revision.current = result.revision;
+      if (result.notes) deps.applySnapshot.current(result.notes);
+      deps.setSkipped(result.skipped ? result.skipReasons : null);
+      deps.setLoadError("");
+    } catch (error) {
+      if (!stopped) deps.setLoadError(errorMessage(error));
+    } finally {
+      polling = false;
+      scheduleNext();
+    }
+  };
+
+  const onWake = () => {
+    markActivity();
+    if (!document.hidden) void poll();
+  };
+
+  scheduleNext();
+  window.addEventListener("focus", onWake);
+  document.addEventListener("visibilitychange", onWake);
+  window.addEventListener("pointerdown", markActivity, { passive: true });
+  window.addEventListener("keydown", markActivity, { passive: true });
+
+  return () => {
+    stopped = true;
+    if (timerId !== null) window.clearTimeout(timerId);
+    window.removeEventListener("focus", onWake);
+    document.removeEventListener("visibilitychange", onWake);
+    window.removeEventListener("pointerdown", markActivity);
+    window.removeEventListener("keydown", markActivity);
+  };
+}
+
 export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [baseNotes, setBaseNotes] = useState<VaultNote[]>([]);
   const [saveAnnouncement, setSaveAnnouncement] = useState("");
@@ -450,8 +652,10 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const [isTabHidden, setIsTabHidden] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const actionsRef = useRef<OrbitActionHandlers>(null!);
+  const [actions] = useState(() => createStableOrbitActions(actionsRef));
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = (msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
@@ -459,7 +663,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
     }, 3200);
-  }, []);
+  };
 
   // Bind the browser session to a vault before requesting its settings.
   useEffect(() => {
@@ -591,7 +795,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         setOpenedNote(null);
         setSelectedNoteId(null);
         setFocusedAnchorId(null);
-        showToast("Note removed outside Orbit.");
+        actions.showToast("Note removed outside Orbit.");
       }
     };
   }, [
@@ -600,7 +804,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     isDirty,
     draftContent,
     deletedNote,
-    showToast,
+    actions,
   ]);
 
   const drawerOpenRef = useRef(false);
@@ -610,69 +814,15 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   // to 12s when idle, paused completely while tab is hidden, with immediate sync on focus/visible.
   useEffect(() => {
     if (!disk || !ready) return;
-    let polling = false;
-    let stopped = false;
-    let timerId: number | null = null;
-    let lastActivity = Date.now();
-
-    const markActivity = () => {
-      lastActivity = Date.now();
-    };
-
-    const scheduleNext = () => {
-      if (stopped) return;
-      if (timerId !== null) window.clearTimeout(timerId);
-      const idleMs = Date.now() - lastActivity;
-      const nextDelay =
-        drawerOpenRef.current || idleMs < 20_000 ? 3500 : 12_000;
-      timerId = window.setTimeout(() => {
-        void poll();
-      }, nextDelay);
-    };
-
-    const poll = async () => {
-      if (stopped) return;
-      if (document.hidden || polling || saving.current) {
-        scheduleNext();
-        return;
-      }
-      polling = true;
-      const generation = mutation.current;
-      try {
-        const result = await disk.snapshot(revision.current);
-        if (stopped || saving.current || generation !== mutation.current)
-          return;
-        revision.current = result.revision;
-        if (result.notes) applySnapshot.current(result.notes);
-        setSkipped(result.skipped ? result.skipReasons : null);
-        setLoadError("");
-      } catch (error) {
-        if (!stopped) setLoadError(errorMessage(error));
-      } finally {
-        polling = false;
-        scheduleNext();
-      }
-    };
-
-    const onWake = () => {
-      markActivity();
-      if (!document.hidden) void poll();
-    };
-
-    scheduleNext();
-    window.addEventListener("focus", onWake);
-    document.addEventListener("visibilitychange", onWake);
-    window.addEventListener("pointerdown", markActivity, { passive: true });
-    window.addEventListener("keydown", markActivity, { passive: true });
-
-    return () => {
-      stopped = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-      window.removeEventListener("focus", onWake);
-      document.removeEventListener("visibilitychange", onWake);
-      window.removeEventListener("pointerdown", markActivity);
-      window.removeEventListener("keydown", markActivity);
-    };
+    return startVaultPolling({
+      revision,
+      mutation,
+      saving,
+      drawerOpenRef,
+      applySnapshot,
+      setSkipped,
+      setLoadError,
+    });
   }, [ready]);
 
   useEffect(() => {
@@ -757,7 +907,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       });
       void disk
         .rescue(selectedNoteId, draftContent, event.type, sessionId)
-        .catch((error) => showToast(errorMessage(error)));
+        .catch((error) => actions.showToast(errorMessage(error)));
     };
     window.addEventListener("beforeunload", rescue);
     window.addEventListener("pagehide", rescue);
@@ -772,7 +922,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     openedNote?.version,
     writable,
     datasetScale,
-    showToast,
+    actions,
   ]);
   useUnsavedWarning(isDirty);
 
@@ -923,7 +1073,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     selectedNoteId,
   ]);
 
-  const captureHistoryEntry = useCallback((): ViewHistoryEntry => {
+  const captureHistoryEntry = (): ViewHistoryEntry => {
     return {
       mapMode: preferences.mapMode,
       selectedNoteId,
@@ -939,45 +1089,32 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       showOrphans: preferences.showOrphans,
       showUnresolved: preferences.showUnresolved,
     };
-  }, [
-    focusedAnchorId,
-    focusedFolder,
-    preferences.hiddenFolders,
-    preferences.mapMode,
-    preferences.neighborDepth,
-    preferences.showOrphans,
-    preferences.showUnresolved,
-    selectedFolder,
-    selectedNoteId,
-  ]);
+  };
 
-  const guardUnsavedChanges = useCallback(
-    (actionLabel: string, proceed: () => void) => {
-      if (saving.current) {
-        showToast("Saving… Try again in a moment.");
-        return;
-      }
-      if (!isDirty) {
+  const guardUnsavedChanges = (actionLabel: string, proceed: () => void) => {
+    if (saving.current) {
+      showToast("Saving… Try again in a moment.");
+      return;
+    }
+    if (!isDirty) {
+      proceed();
+      return;
+    }
+    setUnsavedPrompt({
+      pendingActionLabel: actionLabel,
+      proceed: () => {
+        if (saving.current) return;
+        setUnsavedPrompt(null);
         proceed();
-        return;
-      }
-      setUnsavedPrompt({
-        pendingActionLabel: actionLabel,
-        proceed: () => {
-          if (saving.current) return;
-          setUnsavedPrompt(null);
-          proceed();
-        },
-      });
-    },
-    [isDirty, showToast]
-  );
+      },
+    });
+  };
 
-  const dismissUnsavedPrompt = useCallback(() => {
+  const dismissUnsavedPrompt = () => {
     setUnsavedPrompt(null);
-  }, []);
+  };
 
-  const discardAndContinue = useCallback(() => {
+  const discardAndContinue = () => {
     if (!unsavedPrompt || saving.current) return;
     setSaveFailure("");
     setActiveConflict(null);
@@ -1012,150 +1149,122 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       setDraftContent(selectedNote.rawContent);
     }
     unsavedPrompt.proceed();
-  }, [
-    datasetScale,
-    deletedNote,
-    selectedNote,
-    selectedNoteId,
-    unsavedPrompt,
-    writable,
-  ]);
+  };
 
-  const applySelectAndSyncEditor = useCallback(
-    (
-      id: string | null,
-      openDrawerFlag: boolean,
-      mode?: EditorMode,
-      freshNoteOverride?: VaultNote
-    ) => {
-      setSaveFailure("");
-      setSelectedNoteId(id);
-      if (id) setSelectedFolder(null);
-      setDeletedNote(null);
-      setActiveConflict(null);
-      setRecoveredDraft(null);
-      setDraftLoadError("");
-      conflictDraftSessionRef.current = null;
-      if (!id) {
-        setDrawerOpen(false);
-        return;
-      }
-      const note = freshNoteOverride ?? previousIndex.current?.notesById[id];
-      if (!note) {
-        setSelectedNoteId(null);
-        setDrawerOpen(false);
-        showToast("Note no longer available.");
-        return;
-      }
-      setDraftContent(note.rawContent);
-      setOpenedNote(note);
-      if (openDrawerFlag) {
-        setDrawerOpen(true);
-        if (mode) setEditorMode(mode);
-      }
-    },
-    [showToast]
-  );
+  const applySelectAndSyncEditor = (
+    id: string | null,
+    openDrawerFlag: boolean,
+    mode?: EditorMode,
+    freshNoteOverride?: VaultNote
+  ) => {
+    setSaveFailure("");
+    setSelectedNoteId(id);
+    if (id) setSelectedFolder(null);
+    setDeletedNote(null);
+    setActiveConflict(null);
+    setRecoveredDraft(null);
+    setDraftLoadError("");
+    conflictDraftSessionRef.current = null;
+    if (!id) {
+      setDrawerOpen(false);
+      return;
+    }
+    const note = freshNoteOverride ?? previousIndex.current?.notesById[id];
+    if (!note) {
+      setSelectedNoteId(null);
+      setDrawerOpen(false);
+      showToast("Note no longer available.");
+      return;
+    }
+    setDraftContent(note.rawContent);
+    setOpenedNote(note);
+    if (openDrawerFlag) {
+      setDrawerOpen(true);
+      if (mode) setEditorMode(mode);
+    }
+  };
 
   /** Single-click selects and updates inspector WITHOUT moving camera */
-  const selectStar = useCallback(
-    (id: string | null, opts?: { openDrawer?: boolean }) => {
-      if (id === selectedNoteId && !opts?.openDrawer) return;
-      guardUnsavedChanges("switch notes", () => {
-        if (!id) {
-          setSelectedFolder(null);
-          // Clicking empty space clears inspector selection without jarring camera jump
-        }
-        applySelectAndSyncEditor(id, Boolean(opts?.openDrawer));
-      });
-    },
-    [applySelectAndSyncEditor, guardUnsavedChanges, selectedNoteId]
-  );
+  const selectStar = (id: string | null, opts?: { openDrawer?: boolean }) => {
+    if (id === selectedNoteId && !opts?.openDrawer) return;
+    guardUnsavedChanges("switch notes", () => {
+      if (!id) {
+        setSelectedFolder(null);
+        // Clicking empty space clears inspector selection without jarring camera jump
+      }
+      applySelectAndSyncEditor(id, Boolean(opts?.openDrawer));
+    });
+  };
 
   /** Selects a folder constellation in list + scene + inspector without unsolicited zoom */
-  const selectFolder = useCallback(
-    (folder: TopFolder | null) => {
-      if (folder === null && selectedFolder === null && !selectedNoteId) return;
-      guardUnsavedChanges("select folder", () => {
-        setSelectedNoteId(null);
-        setDrawerOpen(false);
-        setSelectedFolder((prev) => (prev === folder ? null : folder));
-      });
-    },
-    [guardUnsavedChanges, selectedFolder, selectedNoteId]
-  );
+  const selectFolder = (folder: TopFolder | null) => {
+    if (folder === null && selectedFolder === null && !selectedNoteId) return;
+    guardUnsavedChanges("select folder", () => {
+      setSelectedNoteId(null);
+      setDrawerOpen(false);
+      setSelectedFolder((prev) => (prev === folder ? null : folder));
+    });
+  };
 
   const pendingPrefs = useRef<Partial<OrbitPreferences>>({});
-  const updatePreferences = useCallback(
-    (patch: Partial<OrbitPreferences>) => {
-      if (!webgl && patch.listViewFallback === false) {
-        showToast("WebGL 2 unavailable. Using List view.");
-        return;
-      }
-      const normalized = normalizePerformancePatch(patch);
-      setPreferences((prev) => ({ ...prev, ...normalized }));
-      Object.assign(pendingPrefs.current, normalized);
-    },
-    [webgl, showToast]
-  );
+  const updatePreferences = (patch: Partial<OrbitPreferences>) => {
+    if (!webgl && patch.listViewFallback === false) {
+      showToast("WebGL 2 unavailable. Using List view.");
+      return;
+    }
+    const normalized = normalizePerformancePatch(patch);
+    setPreferences((prev) => ({ ...prev, ...normalized }));
+    Object.assign(pendingPrefs.current, normalized);
+  };
 
   /** Focuses a note (moves camera smoothly in ~720ms & pushes exact previous state onto Back stack) */
-  const focusNote = useCallback(
-    (id: string) => {
-      if (!previousIndex.current?.notesById[id]) return;
-      guardUnsavedChanges("focus note", () => {
-        const snap = captureHistoryEntry();
-        // If leaving a previously focused anchor (e.g. NovaChat -> preview WebSockets -> Focus WebSockets),
-        // preserve that focused anchor as the selected inspector subject on Back!
-        if (snap.focusedAnchorId && snap.focusedAnchorId !== id) {
-          snap.selectedNoteId = snap.focusedAnchorId;
-        }
-        setViewHistory((prev) => pushViewHistory(prev, snap));
-        setFocusedFolder(null);
-        setFocusedAnchorId(id);
-        applySelectAndSyncEditor(id, false);
-        setFocusTransitionSeq((s) => s + 1);
-      });
-    },
-    [applySelectAndSyncEditor, captureHistoryEntry, guardUnsavedChanges]
-  );
+  const focusNote = (id: string) => {
+    if (!previousIndex.current?.notesById[id]) return;
+    guardUnsavedChanges("focus note", () => {
+      const snap = captureHistoryEntry();
+      // If leaving a previously focused anchor (e.g. NovaChat -> preview WebSockets -> Focus WebSockets),
+      // preserve that focused anchor as the selected inspector subject on Back!
+      if (snap.focusedAnchorId && snap.focusedAnchorId !== id) {
+        snap.selectedNoteId = snap.focusedAnchorId;
+      }
+      setViewHistory((prev) => pushViewHistory(prev, snap));
+      setFocusedFolder(null);
+      setFocusedAnchorId(id);
+      applySelectAndSyncEditor(id, false);
+      setFocusTransitionSeq((s) => s + 1);
+    });
+  };
 
   /** Focuses a folder constellation (moves camera closer & pushes previous state onto Back stack) */
-  const focusFolder = useCallback(
-    (folder: TopFolder) => {
-      guardUnsavedChanges("focus folder", () => {
-        const snap = captureHistoryEntry();
-        setViewHistory((prev) => pushViewHistory(prev, snap));
-        setSelectedNoteId(null);
-        setDrawerOpen(false);
-        setSelectedFolder(folder);
-        setFocusedAnchorId(null);
-        setFocusedFolder(folder);
-        setFocusTransitionSeq((s) => s + 1);
-      });
-    },
-    [captureHistoryEntry, guardUnsavedChanges]
-  );
+  const focusFolder = (folder: TopFolder) => {
+    guardUnsavedChanges("focus folder", () => {
+      const snap = captureHistoryEntry();
+      setViewHistory((prev) => pushViewHistory(prev, snap));
+      setSelectedNoteId(null);
+      setDrawerOpen(false);
+      setSelectedFolder(folder);
+      setFocusedAnchorId(null);
+      setFocusedFolder(folder);
+      setFocusTransitionSeq((s) => s + 1);
+    });
+  };
 
-  const toggleFocusOnNote = useCallback(
-    (id: string | null) => {
-      if (!id) {
-        setFocusedAnchorId(null);
-        setFocusedFolder(null);
-        return;
-      }
-      if (focusedAnchorId === id) {
-        // Re-focusing or unfocusing: unfocus back to overview without losing selection
-        setFocusedAnchorId(null);
-      } else {
-        focusNote(id);
-      }
-    },
-    [focusNote, focusedAnchorId]
-  );
+  const toggleFocusOnNote = (id: string | null) => {
+    if (!id) {
+      setFocusedAnchorId(null);
+      setFocusedFolder(null);
+      return;
+    }
+    if (focusedAnchorId === id) {
+      // Re-focusing or unfocusing: unfocus back to overview without losing selection
+      setFocusedAnchorId(null);
+    } else {
+      focusNote(id);
+    }
+  };
 
   /** Restores exact previous node, mode, filters, and 3D camera pose */
-  const goBackView = useCallback(() => {
+  const goBackView = () => {
     if (viewHistory.length === 0) return;
     guardUnsavedChanges("go back", () => {
       const { entry: target, remaining } = popViewHistory(viewHistory);
@@ -1185,53 +1294,50 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         pose: target.cameraPose,
       }));
     });
-  }, [
-    applySelectAndSyncEditor,
-    guardUnsavedChanges,
-    updatePreferences,
-    viewHistory,
-  ]);
+  };
 
-  const returnToOverview = useCallback(() => {
+  const returnToOverview = () => {
     setFocusedAnchorId(null);
     setFocusedFolder(null);
     setRecenterSignal((s) => s + 1);
-  }, []);
+  };
 
-  const applyCameraPreset = useCallback((preset: SceneCameraPreset) => {
+  const applyCameraPreset = (preset: SceneCameraPreset) => {
     setFocusedAnchorId(null);
     setFocusedFolder(null);
     setCameraPresetSignal((prev) => ({ seq: prev.seq + 1, preset }));
-  }, []);
+  };
 
-  const openNoteInDrawer = useCallback(
-    (id: string, mode?: EditorMode, freshNoteOverride?: VaultNote, line?: number) => {
-      function jumpToLine() {
-        if (!line) return;
-        requestAnimationFrame(() => {
-          const editor = document.querySelector<HTMLTextAreaElement>("#orbit-markdown-editor");
-          if (editor?.dataset.note !== id) return;
-          const lines = editor.value.split("\n");
-          const start = lines.slice(0, line - 1).join("\n").length + Number(line > 1);
-          editor.focus();
-          editor.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
-          editor.scrollTop = (line - 1) * parseFloat(getComputedStyle(editor).lineHeight);
-        });
-      }
-      if (id === selectedNoteId && drawerOpen && !freshNoteOverride) {
-        if (mode) setEditorMode(mode);
-        jumpToLine();
-        return;
-      }
-      guardUnsavedChanges("open another note", () => {
-        applySelectAndSyncEditor(id, true, mode ?? "read", freshNoteOverride);
-        jumpToLine();
+  const openNoteInDrawer = (
+    id: string,
+    mode?: EditorMode,
+    freshNoteOverride?: VaultNote,
+    line?: number
+  ) => {
+    function jumpToLine() {
+      if (!line) return;
+      requestAnimationFrame(() => {
+        const editor = document.querySelector<HTMLTextAreaElement>("#orbit-markdown-editor");
+        if (editor?.dataset.note !== id) return;
+        const lines = editor.value.split("\n");
+        const start = lines.slice(0, line - 1).join("\n").length + Number(line > 1);
+        editor.focus();
+        editor.setSelectionRange(start, start + (lines[line - 1]?.length ?? 0));
+        editor.scrollTop = (line - 1) * parseFloat(getComputedStyle(editor).lineHeight);
       });
-    },
-    [applySelectAndSyncEditor, drawerOpen, guardUnsavedChanges, selectedNoteId]
-  );
+    }
+    if (id === selectedNoteId && drawerOpen && !freshNoteOverride) {
+      if (mode) setEditorMode(mode);
+      jumpToLine();
+      return;
+    }
+    guardUnsavedChanges("open another note", () => {
+      applySelectAndSyncEditor(id, true, mode ?? "read", freshNoteOverride);
+      jumpToLine();
+    });
+  };
 
-  const closeDrawer = useCallback(() => {
+  const closeDrawer = () => {
     guardUnsavedChanges("close the editor", () => {
       setDrawerOpen(false);
       setActiveConflict(null);
@@ -1240,9 +1346,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         setSelectedNoteId(null);
       }
     });
-  }, [guardUnsavedChanges, deletedNote]);
+  };
 
-  const rememberNote = useCallback((note: VaultNote) => {
+  const rememberNote = (note: VaultNote) => {
     mutation.current++;
     revision.current = undefined;
     setBaseNotes((prev) =>
@@ -1250,9 +1356,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         ? prev.map((n) => (n.id === note.id ? note : n))
         : [...prev, note]
     );
-  }, []);
+  };
 
-  const saveActiveNote = useCallback(async (): Promise<boolean> => {
+  const saveActiveNote = async (): Promise<boolean> => {
     if (
       !selectedNote ||
       activeConflict ||
@@ -1326,15 +1432,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       saving.current = false;
       setBusy(false);
     }
-  }, [
-    selectedNote,
-    activeConflict,
-    writable,
-    datasetScale,
-    isDirty,
-    openedNote,
-    rememberNote,
-  ]);
+  };
 
   // If the user pressed Cmd+S while an earlier save was in flight, flush the latest
   // draft immediately after state updates with the fresh note version.
@@ -1350,7 +1448,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     )
       return;
     setPendingManualSave(false);
-    void saveActiveNote();
+    void actions.saveActiveNote();
   }, [
     pendingManualSave,
     busy,
@@ -1359,7 +1457,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     saveFailure,
     writable,
     datasetScale,
-    saveActiveNote,
+    actions,
   ]);
 
   useEffect(() => {
@@ -1376,7 +1474,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     )
       return;
     const timeout = window.setTimeout(
-      () => void saveActiveNote(),
+      () => void actions.saveActiveNote(),
       disk.demo ? 900 : 2600
     );
     return () => window.clearTimeout(timeout);
@@ -1387,12 +1485,14 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     datasetScale,
     isDirty,
     newNoteOpen,
-    saveActiveNote,
+    openedNote,
+    selectedNoteId,
+    actions,
     unsavedPrompt,
     writable,
   ]);
 
-  const saveConflictAsCopy = useCallback(async () => {
+  const saveConflictAsCopy = async () => {
     if (!selectedNote || !activeConflict || saving.current) return;
     saving.current = true;
     setCopying(true);
@@ -1432,17 +1532,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       saving.current = false;
       setCopying(false);
     }
-  }, [
-    activeConflict,
-    datasetScale,
-    selectedNote,
-    rememberNote,
-    applySelectAndSyncEditor,
-    showToast,
-    writable,
-  ]);
+  };
 
-  const acceptExternalConflict = useCallback(() => {
+  const acceptExternalConflict = () => {
     if (
       !activeConflict ||
       saving.current ||
@@ -1477,7 +1569,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       true,
       "read"
     );
-  }, [activeConflict, applySelectAndSyncEditor, datasetScale, writable]);
+  };
 
   const recoveredDraftStale = useMemo(() => {
     if (!recoveredDraft || !selectedNote) return false;
@@ -1485,7 +1577,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     return recoveredDraft.baseVersion !== selectedNote.version;
   }, [recoveredDraft, selectedNote]);
 
-  const restoreRecoveredDraft = useCallback(() => {
+  const restoreRecoveredDraft = () => {
     if (!recoveredDraft || !selectedNote || !writable) return;
     const isStale =
       !recoveredDraft.baseVersion ||
@@ -1512,9 +1604,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     }
     setRecoveredDraft(null);
     showToast("Restored unsaved draft into editor.");
-  }, [recoveredDraft, selectedNote, showToast, writable]);
+  };
 
-  const saveRecoveredDraftAsCopy = useCallback(async () => {
+  const saveRecoveredDraftAsCopy = async () => {
     if (!selectedNote || !recoveredDraft || saving.current || !writable) return;
     saving.current = true;
     setCopying(true);
@@ -1546,17 +1638,9 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       saving.current = false;
       setCopying(false);
     }
-  }, [
-    applySelectAndSyncEditor,
-    datasetScale,
-    recoveredDraft,
-    rememberNote,
-    selectedNote,
-    showToast,
-    writable,
-  ]);
+  };
 
-  const discardRecoveredDraft = useCallback(async () => {
+  const discardRecoveredDraft = async () => {
     if (!recoveredDraft) return;
     if (!writable) {
       showToast("Read-only mode cannot discard recovery data.");
@@ -1570,47 +1654,29 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     setRecoveredDraft(null);
     setDraftLookupSeq((s) => s + 1);
     showToast("Discarded unsaved draft.");
-  }, [datasetScale, recoveredDraft, showToast, writable]);
+  };
 
-  const registerRecoveredNote = useCallback(
-    (note: VaultNote) => {
-      rememberNote(note);
-    },
-    [rememberNote]
-  );
+  const registerRecoveredNote = (note: VaultNote) => {
+    rememberNote(note);
+  };
 
-  const toggleFavorite = useCallback(
-    async (id: string) => {
-      if (datasetScale !== "demo") return;
-      try {
-        const next = await defaultRepository.toggleFavorite(id);
-        setFavorites(next);
-        showToast(
-          next.includes(id) ? "Added to Starred" : "Removed from Starred"
-        );
-      } catch (error) {
-        showToast(errorMessage(error));
-      }
-    },
-    [datasetScale, showToast]
-  );
+  const toggleFavorite = async (id: string) => {
+    if (datasetScale !== "demo") return;
+    try {
+      const next = await defaultRepository.toggleFavorite(id);
+      setFavorites(next);
+      showToast(
+        next.includes(id) ? "Added to Starred" : "Removed from Starred"
+      );
+    } catch (error) {
+      showToast(errorMessage(error));
+    }
+  };
 
   useEffect(() => {
     if (!ready || !Object.keys(pendingPrefs.current).length) return;
-    const flush = () => {
-      const patch = pendingPrefs.current;
-      pendingPrefs.current = {};
-      void defaultRepository
-        .savePreferences(patch)
-        .catch((error) => showToast(errorMessage(error)));
-    };
-    const timer = window.setTimeout(flush, 180);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pagehide", flush);
-    };
-  }, [preferences, ready, showToast]);
+    return schedulePreferenceFlush(pendingPrefs, actions.showToast);
+  }, [preferences, ready, actions]);
 
   useEffect(() => {
     if (
@@ -1620,7 +1686,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       preferences.recentNotes[0] === selectedNoteId
     )
       return;
-    updatePreferences({
+    actions.updatePreferences({
       recentNotes: [
         selectedNoteId,
         ...preferences.recentNotes.filter((id) => id !== selectedNoteId),
@@ -1631,41 +1697,35 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
     selectedNoteId,
     datasetScale,
     preferences.recentNotes,
-    updatePreferences,
+    actions,
   ]);
 
   /** Keeps selectedNoteId intact across mode transitions */
-  const setMapMode = useCallback(
-    (mode: MapMode) => {
+  const setMapMode = (mode: MapMode) => {
+    setFocusedFolder(null);
+    updatePreferences({ mapMode: mode, listViewFallback: false });
+  };
+
+  const setDatasetScale = (scale: DatasetScale) => {
+    guardUnsavedChanges("switch benchmark dataset", () => {
+      setDatasetScaleState(scale);
+      setActiveConflict(null);
+      setDeletedNote(null);
+      setSelectedNoteId(null);
+      setSelectedFolder(null);
+      setFocusedAnchorId(null);
       setFocusedFolder(null);
-      updatePreferences({ mapMode: mode, listViewFallback: false });
-    },
-    [updatePreferences]
-  );
+      setViewHistory([]);
+      setDrawerOpen(false);
+      showToast(
+        scale === "demo"
+          ? "Loaded vault"
+          : `Loaded ${scale}-note M1 Pro performance benchmark`
+      );
+    });
+  };
 
-  const setDatasetScale = useCallback(
-    (scale: DatasetScale) => {
-      guardUnsavedChanges("switch benchmark dataset", () => {
-        setDatasetScaleState(scale);
-        setActiveConflict(null);
-        setDeletedNote(null);
-        setSelectedNoteId(null);
-        setSelectedFolder(null);
-        setFocusedAnchorId(null);
-        setFocusedFolder(null);
-        setViewHistory([]);
-        setDrawerOpen(false);
-        showToast(
-          scale === "demo"
-            ? "Loaded vault"
-            : `Loaded ${scale}-note M1 Pro performance benchmark`
-        );
-      });
-    },
-    [guardUnsavedChanges, showToast]
-  );
-
-  const openTodayNote = useCallback(async () => {
+  const openTodayNote = async () => {
     const date = getLocalTodayDateString();
     const { journalFolder, dailyTemplate } = preferences;
     const todayPath = journalFolder === "/" ? `${date}.md` : `${journalFolder}/${date}.md`;
@@ -1711,31 +1771,20 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
         setCopying(false);
       }
     });
-  }, [
-    preferences,
-    selectedNoteId,
-    drawerOpen,
-    datasetScale,
-    guardUnsavedChanges,
-    applySelectAndSyncEditor,
-    rememberNote,
-    showToast,
-    writable,
-  ]);
+  };
 
-  const createNewNote = useCallback(
-    async (input: {
-      title: string;
-      folder: TopFolder;
-      tags: string[];
-      body: string;
-      openExisting?: boolean;
-    }): Promise<VaultNote> => {
-      const today = getLocalTodayDateString();
-      const tags = input.tags
-        .map((t) => t.trim().replace(/^#/, ""))
-        .filter(Boolean);
-      const rawContent = `---
+  const createNewNote = async (input: {
+    title: string;
+    folder: TopFolder;
+    tags: string[];
+    body: string;
+    openExisting?: boolean;
+  }): Promise<VaultNote> => {
+    const today = getLocalTodayDateString();
+    const tags = input.tags
+      .map((t) => t.trim().replace(/^#/, ""))
+      .filter(Boolean);
+    const rawContent = `---
 tags: ${JSON.stringify(tags)}
 created: ${today}
 updated: ${today}
@@ -1745,77 +1794,73 @@ updated: ${today}
 
 ${input.body}
 `;
-      const { note } = await defaultRepository.saveNote({
-        title: input.title,
-        folder: input.folder,
-        openExisting: input.openExisting,
-        rawContent,
-      });
-      if (!note) throw new Error("Could not create note.");
-      setDatasetScaleState("demo");
-      rememberNote(note);
-      applySelectAndSyncEditor(note.id, true, "edit", note);
-      setNewNoteOpen(false);
-      showToast(`${input.openExisting ? "Opened" : "Created"} ${note.path}`);
-      return note;
-    },
-    [applySelectAndSyncEditor, rememberNote, showToast]
-  );
-
-  const openNewNoteModal = useCallback(
-    (prefillTitle = "", folder: TopFolder = "Projects") => {
-      if (!writable) {
-        showToast("This vault is read-only.");
-        return;
-      }
-      guardUnsavedChanges("create a new note", () => {
-        setNewNotePrefillTitle(prefillTitle);
-        setNewNotePrefillFolder(folder);
-        setNewNoteOpen(true);
-      });
-    },
-    [guardUnsavedChanges, writable, showToast]
-  );
-
-  const closeNewNoteModal = useCallback(() => {
+    const { note } = await defaultRepository.saveNote({
+      title: input.title,
+      folder: input.folder,
+      openExisting: input.openExisting,
+      rawContent,
+    });
+    if (!note) throw new Error("Could not create note.");
+    setDatasetScaleState("demo");
+    rememberNote(note);
+    applySelectAndSyncEditor(note.id, true, "edit", note);
     setNewNoteOpen(false);
-  }, []);
+    showToast(`${input.openExisting ? "Opened" : "Created"} ${note.path}`);
+    return note;
+  };
 
-  const openAgentModal = useCallback(
-    (agent?: AgentId, noteId?: string, presetTask?: string) => {
-      if (agent) setActiveAgent(agent);
-      if (noteId && noteId !== selectedNoteId) return;
-      setAgentInitialTask(presetTask ?? "");
-      setAgentModalOpen(true);
-    },
-    [selectedNoteId]
-  );
+  const openNewNoteModal = (
+    prefillTitle = "",
+    folder: TopFolder = "Projects"
+  ) => {
+    if (!writable) {
+      showToast("This vault is read-only.");
+      return;
+    }
+    guardUnsavedChanges("create a new note", () => {
+      setNewNotePrefillTitle(prefillTitle);
+      setNewNotePrefillFolder(folder);
+      setNewNoteOpen(true);
+    });
+  };
 
-  const closeAgentModal = useCallback(() => {
+  const closeNewNoteModal = () => {
+    setNewNoteOpen(false);
+  };
+
+  const openAgentModal = (
+    agent?: AgentId,
+    noteId?: string,
+    presetTask?: string
+  ) => {
+    if (agent) setActiveAgent(agent);
+    if (noteId && noteId !== selectedNoteId) return;
+    setAgentInitialTask(presetTask ?? "");
+    setAgentModalOpen(true);
+  };
+
+  const closeAgentModal = () => {
     setAgentModalOpen(false);
-  }, []);
+  };
 
-  const saveAgentDraft = useCallback(
-    async (input: CreateDraftInput): Promise<VaultNote> => {
-      if (datasetScale !== "demo")
-        throw new Error("Switch back to your vault to save drafts.");
-      const created = await defaultRepository.createLinkedDraft(input);
-      rememberNote(created);
-      showToast(`Saved linked draft: ${created.path}`);
-      return created;
-    },
-    [datasetScale, rememberNote, showToast]
-  );
+  const saveAgentDraft = async (input: CreateDraftInput): Promise<VaultNote> => {
+    if (datasetScale !== "demo")
+      throw new Error("Switch back to your vault to save drafts.");
+    const created = await defaultRepository.createLinkedDraft(input);
+    rememberNote(created);
+    showToast(`Saved linked draft: ${created.path}`);
+    return created;
+  };
 
-  const triggerRecenter = useCallback(() => {
+  const triggerRecenter = () => {
     setRecenterSignal((s) => s + 1);
-  }, []);
+  };
 
-  const triggerZoom = useCallback((delta: number) => {
+  const triggerZoom = (delta: number) => {
     setZoomDeltaSignal((prev) => ({ seq: prev.seq + 1, delta }));
-  }, []);
+  };
 
-  const resetDemoVault = useCallback(async () => {
+  const resetDemoVault = async () => {
     if (defaultRepository.kind !== "demo") return;
     const fresh = await defaultRepository.resetDemoVault!();
     const freshFavs = await defaultRepository.getFavorites();
@@ -1832,9 +1877,9 @@ ${input.body}
     setUnsavedPrompt(null);
     setActiveConflict(null);
     showToast("Reset Demo Vault to initial 22 sample notes");
-  }, [showToast]);
+  };
 
-  const simulateExternalEdit = useCallback(async () => {
+  const simulateExternalEdit = async () => {
     if (!selectedNote) {
       showToast("Open a note first to test external Obsidian edit detection");
       return;
@@ -1860,103 +1905,125 @@ ${input.body}
       setOpenedNote(updated);
       showToast("Reloaded note after simulated external Obsidian edit");
     }
-  }, [selectedNote, showToast]);
+  };
 
   // Global keyboard shortcuts & top-most Escape / H-hide controls contract
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!ready) return;
-      const openDialog = document.querySelector("dialog[open]");
-      if (openDialog && !(searchOpen && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
-        return;
-      }
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (!ready) return;
+    const openDialog = document.querySelector("dialog[open]");
+    if (openDialog && !(searchOpen && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
+      return;
+    }
 
-      const targetEl = e.target as HTMLElement | null;
-      const isTypingTarget = Boolean(
-        targetEl &&
-          (targetEl.tagName === "INPUT" ||
-            targetEl.tagName === "TEXTAREA" ||
-            targetEl.tagName === "SELECT" ||
-            targetEl.isContentEditable)
-      );
+    const targetEl = e.target as HTMLElement | null;
+    const isTypingTarget = Boolean(
+      targetEl &&
+        (targetEl.tagName === "INPUT" ||
+          targetEl.tagName === "TEXTAREA" ||
+          targetEl.tagName === "SELECT" ||
+          targetEl.isContentEditable)
+    );
 
-      const meta = e.metaKey || e.ctrlKey;
-      if (meta && e.key.toLowerCase() === "k") {
+    const meta = e.metaKey || e.ctrlKey;
+    if (meta && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      setSearchOpen((prev) => !prev);
+      return;
+    }
+    if (meta && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      setControlsHidden(false);
+      updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed });
+      return;
+    }
+    if (meta && e.key.toLowerCase() === "s" && drawerOpen) {
+      e.preventDefault();
+      void saveActiveNote();
+      return;
+    }
+    if (meta && e.shiftKey && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      void openTodayNote();
+      return;
+    }
+    if (
+      meta &&
+      e.altKey &&
+      (e.code === "KeyN" || e.key.toLowerCase() === "n")
+    ) {
+      e.preventDefault();
+      openNewNoteModal();
+      return;
+    }
+
+    if (isTypingTarget) return;
+
+    // Escape closes topmost overlay first without overriding unsaved-change protection
+    if (e.key === "Escape") {
+      if (customizeOpen) {
         e.preventDefault();
-        setSearchOpen((prev) => !prev);
-        return;
-      }
-      if (meta && e.key.toLowerCase() === "b") {
+        setCustomizeOpen(false);
+      } else if (drawerOpen) {
+        e.preventDefault();
+        closeDrawer();
+      } else if (controlsHidden) {
         e.preventDefault();
         setControlsHidden(false);
-        updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed });
-        return;
-      }
-      if (meta && e.key.toLowerCase() === "s" && drawerOpen) {
+      } else if (selectedNoteId || selectedFolder) {
         e.preventDefault();
-        void saveActiveNote();
-        return;
+        selectStar(null);
+        setSelectedFolder(null);
       }
-      if (meta && e.shiftKey && e.key.toLowerCase() === "d") {
-        e.preventDefault();
-        void openTodayNote();
-        return;
-      }
-      if (
-        meta &&
-        e.altKey &&
-        (e.code === "KeyN" || e.key.toLowerCase() === "n")
-      ) {
-        e.preventDefault();
-        openNewNoteModal();
-        return;
-      }
+      return;
+    }
 
-      if (isTypingTarget) return;
+    // 'H' toggles minimal controls visibility when canvas/workspace has focus
+    if (!meta && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "h" && !drawerOpen) {
+      e.preventDefault();
+      setControlsHidden((prev) => !prev);
+    }
+  };
 
-      // Escape closes topmost overlay first without overriding unsaved-change protection
-      if (e.key === "Escape") {
-        if (customizeOpen) {
-          e.preventDefault();
-          setCustomizeOpen(false);
-        } else if (drawerOpen) {
-          e.preventDefault();
-          closeDrawer();
-        } else if (controlsHidden) {
-          e.preventDefault();
-          setControlsHidden(false);
-        } else if (selectedNoteId || selectedFolder) {
-          e.preventDefault();
-          selectStar(null);
-          setSelectedFolder(null);
-        }
-        return;
-      }
-
-      // 'H' toggles minimal controls visibility when canvas/workspace has focus
-      if (!meta && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "h" && !drawerOpen) {
-        e.preventDefault();
-        setControlsHidden((prev) => !prev);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    ready,
-    searchOpen,
-    customizeOpen,
-    drawerOpen,
-    controlsHidden,
-    selectedNoteId,
-    selectedFolder,
-    closeDrawer,
+  actionsRef.current = {
+    showToast,
+    dismissUnsavedPrompt,
+    discardAndContinue,
     selectStar,
-    openNewNoteModal,
-    openTodayNote,
-    preferences.sidebarCollapsed,
-    saveActiveNote,
+    selectFolder,
     updatePreferences,
-  ]);
+    focusNote,
+    focusFolder,
+    toggleFocusOnNote,
+    goBackView,
+    returnToOverview,
+    applyCameraPreset,
+    openNoteInDrawer,
+    closeDrawer,
+    saveActiveNote,
+    saveConflictAsCopy,
+    acceptExternalConflict,
+    restoreRecoveredDraft,
+    saveRecoveredDraftAsCopy,
+    discardRecoveredDraft,
+    registerRecoveredNote,
+    toggleFavorite,
+    setMapMode,
+    setDatasetScale,
+    openTodayNote,
+    createNewNote,
+    openNewNoteModal,
+    closeNewNoteModal,
+    openAgentModal,
+    closeAgentModal,
+    saveAgentDraft,
+    triggerRecenter,
+    triggerZoom,
+    resetDemoVault,
+    simulateExternalEdit,
+    handleKeyDown,
+  };
+
+  useEffect(() => bindGlobalKeydown(actionsRef), []);
 
   const effectiveMotionPaused =
     preferences.paused || prefersReducedMotion || isTabHidden;
@@ -1968,7 +2035,6 @@ ${input.body}
       webgl,
       copying,
       busy,
-      discardAndContinue,
       notes,
       index,
       visibleNotes,
@@ -2017,47 +2083,14 @@ ${input.body}
       effectiveMotionPaused,
       toastMessage,
       setHoveredNoteId,
-      selectStar,
-      selectFolder,
-      focusNote,
-      focusFolder,
-      toggleFocusOnNote,
-      goBackView,
-      returnToOverview,
-      applyCameraPreset,
       setControlsHidden,
-      openNoteInDrawer,
-      closeDrawer,
       setEditorMode,
       setDraftContent,
-      saveActiveNote,
-      saveConflictAsCopy,
-      acceptExternalConflict,
-      restoreRecoveredDraft,
-      saveRecoveredDraftAsCopy,
-      discardRecoveredDraft,
-      registerRecoveredNote,
-      dismissUnsavedPrompt,
-      toggleFavorite,
-      updatePreferences,
-      setMapMode,
-      setDatasetScale,
-      openTodayNote,
-      createNewNote,
-      openNewNoteModal,
-      closeNewNoteModal,
       setSearchOpen,
       setCustomizeOpen,
       setSettingsOpen,
-      openAgentModal,
-      closeAgentModal,
       setActiveAgent,
-      saveAgentDraft,
-      triggerRecenter,
-      triggerZoom,
-      resetDemoVault,
-      simulateExternalEdit,
-      showToast,
+      ...actions,
     }),
     [
       storageLabel,
@@ -2065,8 +2098,6 @@ ${input.body}
       webgl,
       copying,
       busy,
-      discardAndContinue,
-      acceptExternalConflict,
       activeAgent,
       openedNote,
       activeConflict,
@@ -2074,34 +2105,21 @@ ${input.body}
       recoveryChoices,
       recoveredDraftStale,
       draftLoadError,
-      restoreRecoveredDraft,
-      saveRecoveredDraftAsCopy,
-      discardRecoveredDraft,
-      registerRecoveredNote,
       agentInitialTask,
       agentModalOpen,
-      applyCameraPreset,
       cameraPresetSignal,
-      closeAgentModal,
-      closeDrawer,
-      closeNewNoteModal,
       controlsHidden,
-      createNewNote,
       customizeOpen,
       datasetScale,
       directNeighborIds,
-      dismissUnsavedPrompt,
       drawerOpen,
       editorMode,
       effectiveMotionPaused,
       favorites,
-      focusFolder,
-      focusNote,
       focusTransitionSeq,
       focusedAnchorId,
       focusedFolder,
       focusedNeighborIds,
-      goBackView,
       hoveredNoteId,
       index,
       isDirty,
@@ -2110,40 +2128,21 @@ ${input.body}
       newNotePrefillFolder,
       newNotePrefillTitle,
       notes,
-      openAgentModal,
-      openNewNoteModal,
-      openNoteInDrawer,
-      openTodayNote,
       preferences,
       prefersReducedMotion,
       recenterSignal,
-      resetDemoVault,
       restorePoseSignal,
-      returnToOverview,
-      saveActiveNote,
-      saveAgentDraft,
-      saveConflictAsCopy,
       searchOpen,
-      selectFolder,
-      selectStar,
       selectedFolder,
       selectedNote,
       selectedNoteId,
       settingsOpen,
-      setMapMode,
-      setDatasetScale,
-      showToast,
-      simulateExternalEdit,
       toastMessage,
-      toggleFavorite,
-      toggleFocusOnNote,
-      triggerRecenter,
-      triggerZoom,
       unsavedPrompt,
-      updatePreferences,
       viewHistory.length,
       visibleNotes,
       zoomDeltaSignal,
+      actions,
     ]
   );
 

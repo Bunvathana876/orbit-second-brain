@@ -9,15 +9,19 @@ without local environment files. Expect Disk demo, 22 notes and 38 links.
 Keep private vaults disconnected. Check the [task evidence](../UPDATE-LIST.md#finishing-one-task)
 for later changes, outstanding device checks and tested commits.
 
-## Resume after item 28 · 1 January 2027
+## Resume after roadmap completion · 2 January 2027
 
-The last application and tooling revision tested was `a1b8851`. Review the
-[session trial](QA.md#synthetic-session-trial--1-january-2027) before further
-memory work. Capture heap snapshots at cycles 12 and 96 on synthetic data
-and inspect retaining paths before changing the renderer or index.
-The remaining manual checks are VoiceOver save and error announcements (19),
-portrait and landscape with a phone keyboard (20), and physical sleep and
-wake across longer sessions (28). Keep private results out of Git.
+All automated roadmap work on `main` is verified and pushed:
+- `af82efb` — Demand-based 3D rendering (`frameloop="demand"`), Eco/Balanced/Perf/Auto profiles, GPU disposal, isolated `EditorDraftContext`, adaptive polling, and dev performance monitor ([Performance Optimization](PERFORMANCE-OPTIMIZATION.md)).
+- `a1d163e` — Task 19 keyboard/focus polish: View panel focus move/restore on Escape, Performance profile `radiogroup` roving arrows, and `tablist` arrow-key navigation.
+- `03a3587` — Task 20 responsive mobile polish: dynamic `dvh` viewport wrappers/modals, modal scroll overflow, and compact landscape-keyboard editor heights.
+- Task 28 — Resolved the confirmed `OrbitProvider` V8 closure-chain memory leak (`39 → 4` retained `VaultIndex` objects after 36 cycles; 100-cycle post-idle heap flattened from `18.37 MiB` to `12.01 MiB`), verified extended reliability scenarios, and added a permanent V8 heap-retention regression check to `tests/browser.cjs` (now **10/10** blocks + **43/43** Node tests).
+
+Only three human/hardware-only manual checks remain open (`PARTIALLY VERIFIED` in `UPDATE-LIST.md`):
+1. Task 19 — Audible macOS VoiceOver speech output for save/error announcements.
+2. Task 20 — Physical phone testing with a real virtual keyboard in portrait and landscape.
+3. Task 28 — Physical Mac sleep/wake and multi-hour human daily sessions on a disposable vault.
+Keep private vault results out of Git.
 
 ## Historical Phase 2 handoff · Codex to Claude Code
 
