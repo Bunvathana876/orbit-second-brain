@@ -405,7 +405,11 @@ export function Sidebar({ inert }: { inert: boolean }) {
             updatePreferences({ lowPowerMode: !preferences.lowPowerMode })
           }
           aria-pressed={preferences.lowPowerMode}
-          title="Low-power Eco mode"
+          title={
+            preferences.performanceProfile === "local-ai"
+              ? "Local AI low-resource mode active (click for Balanced)"
+              : "Low-power Eco mode"
+          }
           className={`flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11.5px] transition-colors ${
             preferences.lowPowerMode
               ? "bg-orbit-accent/20 font-medium text-orbit-accent ring-1 ring-orbit-accent/45"
@@ -413,7 +417,9 @@ export function Sidebar({ inert }: { inert: boolean }) {
           }`}
         >
           <ZapOff className="h-3.5 w-3.5" strokeWidth={1.6} />
-          <span>Eco</span>
+          <span>
+            {preferences.performanceProfile === "local-ai" ? "Local AI" : "Eco"}
+          </span>
         </button>
 
         <button

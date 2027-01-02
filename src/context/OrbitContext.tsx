@@ -1951,9 +1951,14 @@ ${input.body}
     }
 
     const targetEl = e.target as HTMLElement | null;
+    const isTextInput =
+      targetEl?.tagName === "INPUT" &&
+      !["checkbox", "radio", "range", "button", "submit", "reset"].includes(
+        (targetEl as HTMLInputElement).type
+      );
     const isTypingTarget = Boolean(
       targetEl &&
-        (targetEl.tagName === "INPUT" ||
+        (isTextInput ||
           targetEl.tagName === "TEXTAREA" ||
           targetEl.tagName === "SELECT" ||
           targetEl.isContentEditable)

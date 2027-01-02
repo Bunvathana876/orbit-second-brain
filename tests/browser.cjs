@@ -870,10 +870,15 @@ async function test() {
     );
     await restart.getByText("East team", { exact: true }).first().waitFor();
     await button(restart, "Close note panel").click();
-    // View panel keyboard focus move, Performance profile radiogroup arrows, and Escape restoration
+    // View panel keyboard focus move, Performance profile radiogroup arrows (including Local AI), and Escape restoration
     await button(restart, "View").focus();
     await restart.keyboard.press("Enter");
     await restart.locator('aside[aria-label="View and appearance settings"]').waitFor();
+    await restart.getByRole("radio", { name: "Local AI", exact: true }).click();
+    await restart
+      .getByText("Local AI — Minimize background graphics and processing to leave more resources available for local AI models.")
+      .waitFor();
+    await restart.getByRole("radio", { name: "Balanced", exact: true }).click();
     await restart.getByRole("radio", { name: "Balanced", exact: true }).focus();
     await restart.keyboard.press("ArrowRight");
     assert.equal(

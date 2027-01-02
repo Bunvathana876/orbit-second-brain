@@ -606,10 +606,15 @@ export function MapHud() {
                 </span>
               </>
             )}
-            {preferences.lowPowerMode && (
+            {(preferences.performanceProfile === "local-ai" ||
+              preferences.lowPowerMode) && (
               <>
                 <span className="text-orbit-muted">·</span>
-                <span className="text-orbit-accent">Eco</span>
+                <span className="text-orbit-accent">
+                  {preferences.performanceProfile === "local-ai"
+                    ? "Local AI"
+                    : "Eco"}
+                </span>
               </>
             )}
           </div>

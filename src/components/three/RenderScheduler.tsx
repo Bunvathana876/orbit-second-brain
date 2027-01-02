@@ -336,6 +336,16 @@ export function RenderScheduler({
         window.clearTimeout(idleFpsZeroTimerRef.current);
         idleFpsZeroTimerRef.current = null;
       }
+      if (perfTelemetryStore.hasSubscribers()) {
+        perfTelemetryStore.publish({
+          fps: 0,
+          renderState: "hidden",
+          drawCalls: 0,
+          triangles: 0,
+          geometries: 0,
+          textures: 0,
+        });
+      }
     };
   }, [bus, gl, invalidate]);
 
