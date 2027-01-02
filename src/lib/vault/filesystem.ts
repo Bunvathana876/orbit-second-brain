@@ -257,6 +257,11 @@ export class FilesystemRepository implements VaultRepository {
   readonly writable: boolean;
   private skipReasons: SkipCounts = {};
   private cache = new Map<string, { stamp: string; note: VaultNote }>();
+  private inFlightScan: Promise<{
+    notes: VaultNote[];
+    revision: string;
+    skipReasons: SkipCounts;
+  }> | null = null;
 
   constructor(config: { dataDir: string; vault?: string; writable?: boolean }) {
     const { dataDir, vault } = config;
@@ -354,43 +359,69 @@ export class FilesystemRepository implements VaultRepository {
       counts[reason] = (counts[reason] ?? 0) + 1;
     }
     const notes: VaultNote[] = [];
-    const walk = (parts: string[]) => {
-      const folder = directory(this.root, parts);
+    const seenIds = new Set<string>();
+    const rootDir = directory(this.root, []);
+    const walk = (folder: string, prefix: string) => {
       for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
         if (item.name.startsWith(".") || item.isSymbolicLink()) continue;
         if (item.isDirectory()) {
           try {
-            walk([...parts, item.name]);
+            checkSegment(item.name);
+            const childDir = path.join(folder, item.name);
+            check(stat(childDir)?.isDirectory(), "Missing or unsafe folder.");
+            check(fs.realpathSync(childDir) === childDir, "Unsafe directory.");
+            walk(childDir, prefix ? `${prefix}/${item.name}` : item.name);
           } catch (error) {
             skip(error, "folder");
           }
         } else if (item.isFile() && /\.md$/i.test(item.name)) {
-          const id = [...parts, item.name].join("/");
+          const id = prefix ? `${prefix}/${item.name}` : item.name;
           try {
-            checkId(id);
+            checkSegment(item.name);
             const note = this.readNote(id, true);
-            if (note) notes.push(note);
+            if (note) {
+              notes.push(note);
+              seenIds.add(id);
+            }
           } catch (error) {
             skip(error, "file");
           }
         }
       }
     };
-    walk([]);
-    const ids = new Set(notes.map((n) => n.id));
-    for (const id of this.cache.keys()) if (!ids.has(id)) this.cache.delete(id);
+    walk(rootDir, "");
+    for (const id of this.cache.keys()) if (!seenIds.has(id)) this.cache.delete(id);
     return notes;
   }
 
   async snapshot(previous?: string) {
-    const notes = await this.listNotes();
-    const revision = digest(
-      JSON.stringify(notes.map((n) => [n.id, n.version, n.updatedAt]))
-    );
+    if (!this.inFlightScan) {
+      this.inFlightScan = (async () => {
+        const notes = await this.listNotes();
+        const revHash = createHash("sha256");
+        for (let i = 0; i < notes.length; i++) {
+          const n = notes[i];
+          revHash.update(n.id);
+          revHash.update("\0");
+          revHash.update(n.version ?? "");
+          revHash.update("\0");
+          revHash.update(n.updatedAt);
+          revHash.update("\n");
+        }
+        return {
+          notes,
+          revision: revHash.digest("hex"),
+          skipReasons: this.skipReasons,
+        };
+      })().finally(() => {
+        this.inFlightScan = null;
+      });
+    }
+    const { notes, revision, skipReasons } = await this.inFlightScan;
     return {
       revision,
-      skipped: Object.values(this.skipReasons).reduce((sum, n) => sum + n, 0),
-      skipReasons: this.skipReasons,
+      skipped: Object.values(skipReasons).reduce((sum, n) => sum + n, 0),
+      skipReasons,
       notes: previous === revision ? undefined : notes,
       demo: this.demo,
       writable: this.writable,

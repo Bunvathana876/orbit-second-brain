@@ -493,6 +493,7 @@ function startVaultPolling(deps: {
   mutation: React.MutableRefObject<number>;
   saving: React.MutableRefObject<boolean>;
   drawerOpenRef: React.MutableRefObject<boolean>;
+  profileRef: React.MutableRefObject<OrbitPreferences["performanceProfile"]>;
   applySnapshot: React.MutableRefObject<(incoming: VaultNote[]) => void>;
   setSkipped: React.Dispatch<React.SetStateAction<SkipCounts | null>>;
   setLoadError: React.Dispatch<React.SetStateAction<string>>;
@@ -510,18 +511,43 @@ function startVaultPolling(deps: {
 
   const scheduleNext = () => {
     if (stopped) return;
-    if (timerId !== null) window.clearTimeout(timerId);
+    if (timerId !== null) {
+      window.clearTimeout(timerId);
+      timerId = null;
+    }
+    // Zero background polling timers while tab is hidden (visibilitychange wakes cleanly).
+    if (document.hidden) return;
     const idleMs = Date.now() - lastActivity;
+    const isActive = deps.drawerOpenRef.current || idleMs < 20_000;
+    const profile = deps.profileRef.current;
     const nextDelay =
-      deps.drawerOpenRef.current || idleMs < 20_000 ? 3500 : 12_000;
+      profile === "local-ai"
+        ? isActive
+          ? 5000
+          : 45_000
+        : profile === "eco"
+          ? isActive
+            ? 4500
+            : 24_000
+          : isActive
+            ? 3500
+            : 12_000;
     timerId = window.setTimeout(() => {
+      timerId = null;
       void poll();
     }, nextDelay);
   };
 
   const poll = async () => {
     if (stopped) return;
-    if (document.hidden || polling || deps.saving.current) {
+    if (document.hidden) {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      return;
+    }
+    if (polling || deps.saving.current) {
       scheduleNext();
       return;
     }
@@ -544,8 +570,15 @@ function startVaultPolling(deps: {
   };
 
   const onWake = () => {
+    if (document.hidden) {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      return;
+    }
     markActivity();
-    if (!document.hidden) void poll();
+    void poll();
   };
 
   scheduleNext();
@@ -810,9 +843,13 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
   const drawerOpenRef = useRef(false);
   drawerOpenRef.current = drawerOpen;
   draftContentRef.current = draftContent;
+  const profileRef = useRef<OrbitPreferences["performanceProfile"]>(
+    preferences.performanceProfile
+  );
+  profileRef.current = preferences.performanceProfile;
 
-  // Adaptive background vault polling: 3.5s while active or editing, smoothly backing off
-  // to 12s when idle, paused completely while tab is hidden, with immediate sync on focus/visible.
+  // Adaptive background vault polling: profile-aware cadence (Local AI backs off to 45s idle),
+  // zero timers while tab is hidden, with immediate sync on window focus / visibility restore.
   useEffect(() => {
     if (!disk || !ready) return;
     return startVaultPolling({
@@ -820,6 +857,7 @@ export function OrbitProvider({ children }: { children: React.ReactNode }) {
       mutation,
       saving,
       drawerOpenRef,
+      profileRef,
       applySnapshot,
       setSkipped,
       setLoadError,
